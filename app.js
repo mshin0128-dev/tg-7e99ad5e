@@ -2607,6 +2607,7 @@
     rs.session.nos = nos;
     rs.session.idx = 0;
     rs.session.confirmedSet = {};
+    rs.session.closed = {}; // 一度めくったあと赤シートを戻した語。確認数・記録は減らさない
     rsShowScreen("rsMain");
     if (typeof rsRenderMain === "function") rsRenderMain();
   }
@@ -2707,8 +2708,9 @@
       var w = wordByNo[no];
       var wordLeft = rs.hide === "meaning"; // true: 左=英語/右=意味, false: 左=意味/右=英語
       var marked = rsIsMarked(no);
+      var closed = i < session.idx && !!(session.closed && session.closed[no]);
       var row = document.createElement("div");
-      row.className = "rs-row" + (marked ? " rs-marked" : "") + (i < session.idx ? " revealed" : "");
+      row.className = "rs-row" + (marked ? " rs-marked" : "") + (i < session.idx && !closed ? " revealed" : "") + (closed ? " rs-closed" : "");
       row.setAttribute("data-no", no);
 
       var left = document.createElement("div");
@@ -2737,7 +2739,19 @@
 
       var right = document.createElement("div");
       right.className = "rs-right-col";
-      right.textContent = wordLeft ? w.meaning : w.word;
+      var rightText = document.createElement("span");
+      rightText.className = "rs-right-text";
+      rightText.textContent = wordLeft ? w.meaning : w.word;
+      right.appendChild(rightText);
+      var hint = document.createElement("span");
+      hint.className = "rs-right-hint";
+      hint.textContent = "タップで隠す";
+      right.appendChild(hint);
+      var cover = document.createElement("span");
+      cover.className = "rs-cover";
+      cover.setAttribute("aria-hidden", "true");
+      cover.textContent = "タップでめくる";
+      right.appendChild(cover);
       row.appendChild(right);
 
       rowsWrap.appendChild(row);
@@ -2802,6 +2816,25 @@
     if (e.key === "Enter" || e.key === " ") { e.preventDefault(); rsAdvance(); }
   });
 
+  // 一度めくった行をタップで赤シートを戻す／再表示する（確認数・seen・todayCount は変えない）
+  function rsToggleRowCover(row) {
+    if (!row || !rs.session) return;
+    var rows = $("rsRows").children;
+    var i = Array.prototype.indexOf.call(rows, row);
+    if (i < 0 || i >= rs.session.idx) return;
+    var no = +row.getAttribute("data-no");
+    if (!rs.session.closed) rs.session.closed = {};
+    if (row.classList.contains("revealed")) {
+      row.classList.remove("revealed");
+      row.classList.add("rs-closed");
+      rs.session.closed[no] = true;
+    } else {
+      row.classList.remove("rs-closed");
+      row.classList.add("revealed");
+      delete rs.session.closed[no];
+    }
+  }
+
   // マーカーの丸ボタン: その行・数字だけ更新（一覧全体は再描画しない）
   function rsToggleMarkBtn(btn) {
     var row = btn.closest(".rs-row");
@@ -2819,8 +2852,9 @@
   $("rsRows").addEventListener("pointerup", function (e) {
     if (e.button != null && e.button > 0) return;
     var btn = e.target.closest(".rs-mark");
-    if (!btn) return;
-    rsToggleMarkBtn(btn);
+    if (btn) { rsToggleMarkBtn(btn); return; }
+    var row = e.target.closest(".rs-row");
+    if (row) rsToggleRowCover(row);
   });
   // キーボード操作(Enter/Space)の click だけ受ける: e.detail===0 がキーボード起点の目印。タップは pointerup 側で処理済みなので二重に切り替えない。
   $("rsRows").addEventListener("click", function (e) {
