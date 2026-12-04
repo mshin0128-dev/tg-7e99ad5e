@@ -2607,7 +2607,7 @@
     rs.session.nos = nos;
     rs.session.idx = 0;
     rs.session.confirmedSet = {};
-    rs.session.closed = {}; // 一度めくったあと赤シートを戻した語。確認数・記録は減らさない
+    rs.session.openDetail = {};
     rsShowScreen("rsMain");
     if (typeof rsRenderMain === "function") rsRenderMain();
   }
@@ -2708,9 +2708,8 @@
       var w = wordByNo[no];
       var wordLeft = rs.hide === "meaning"; // true: 左=英語/右=意味, false: 左=意味/右=英語
       var marked = rsIsMarked(no);
-      var closed = i < session.idx && !!(session.closed && session.closed[no]);
       var row = document.createElement("div");
-      row.className = "rs-row" + (marked ? " rs-marked" : "") + (i < session.idx && !closed ? " revealed" : "") + (closed ? " rs-closed" : "");
+      row.className = "rs-row" + (marked ? " rs-marked" : "") + (i < session.idx ? " revealed" : "");
       row.setAttribute("data-no", no);
 
       var left = document.createElement("div");
@@ -2743,22 +2742,23 @@
       rightText.className = "rs-right-text";
       rightText.textContent = wordLeft ? w.meaning : w.word;
       right.appendChild(rightText);
-      var hint = document.createElement("span");
-      hint.className = "rs-right-hint";
-      hint.textContent = "タップで隠す";
-      right.appendChild(hint);
-      var cover = document.createElement("span");
-      cover.className = "rs-cover";
-      cover.setAttribute("aria-hidden", "true");
-      cover.textContent = "タップでめくる";
-      right.appendChild(cover);
+      var openBtn = document.createElement("button");
+      openBtn.type = "button";
+      openBtn.className = "rs-open";
+      openBtn.textContent = "開く";
+      openBtn.setAttribute("aria-expanded", "false");
+      openBtn.setAttribute("aria-label", "詳細を開く: " + w.word);
+      right.appendChild(openBtn);
       row.appendChild(right);
 
       rowsWrap.appendChild(row);
     });
 
+    if (rsScrollAnim) { cancelAnimationFrame(rsScrollAnim.raf); rsScrollAnim = null; }
+    clearTimeout(rsFinishTimer); rsFinishTimer = null;
     $("rsList").scrollTop = 0;
     rsUpdateCounts();
+    rsUpdateUndo();
     rsPlacePanel(false);
   }
 
@@ -2770,10 +2770,42 @@
     $("rsMarkCount").textContent = rsMarkCountNow();
   }
 
-  // パネルを現在行(idx)の上端からリスト末尾まで覆う位置・大きさに置く。右列の実測位置に幅・左位置を合わせる。
+  // シート上端の目安（リスト表示域の上から何割の位置で止めて、以降はリストを自動スクロールするか）
+  var RS_STOP_RATIO = 0.42;
+  var RS_ANIM_MS = 180;
+  var rsScrollAnim = null;
+
+  // リストを target まで滑らかにスクロール。連打時は前のアニメを打ち切って現在位置から新しい目標へ（最終位置は常に計算値どおり）
+  function rsScrollTo(target, animate) {
+    var list = $("rsList");
+    var max = Math.max(0, list.scrollHeight - list.clientHeight);
+    target = Math.max(0, Math.min(max, Math.round(target)));
+    if (rsScrollAnim) { cancelAnimationFrame(rsScrollAnim.raf); rsScrollAnim = null; }
+    var from = list.scrollTop;
+    if (!animate || reduceMotion() || Math.abs(target - from) < 1) { list.scrollTop = target; return; }
+    var t0 = null, anim = { raf: 0, target: target };
+    function step(ts) {
+      if (t0 === null) t0 = ts;
+      var k = Math.min(1, (ts - t0) / RS_ANIM_MS);
+      var e = 1 - Math.pow(1 - k, 3);
+      list.scrollTop = from + (target - from) * e;
+      if (k < 1) anim.raf = requestAnimationFrame(step);
+      else { list.scrollTop = target; if (rsScrollAnim === anim) rsScrollAnim = null; }
+    }
+    anim.raf = requestAnimationFrame(step);
+    rsScrollAnim = anim;
+  }
+  // 手でスクロールし始めたら自動スクロールは止める
+  ["touchstart", "wheel"].forEach(function (ev) {
+    $("rsList").addEventListener(ev, function () {
+      if (rsScrollAnim) { cancelAnimationFrame(rsScrollAnim.raf); rsScrollAnim = null; }
+    }, { passive: true });
+  });
+
+  // シートを「最初の未公開行」の上端からリスト末尾まで覆う位置・大きさに置く（リストの中にあるので手スクロールで一緒に動く）
   function rsPlacePanel(scrollToo) {
     var list = $("rsList"), rowsWrap = $("rsRows"), panel = $("rsPanel");
-    rowsWrap.style.paddingBottom = Math.round(list.clientHeight * 0.6) + "px";
+    rowsWrap.style.paddingBottom = Math.round(list.clientHeight * 0.62) + "px";
     var rows = rowsWrap.children, idx = rs.session.idx;
     if (idx >= rows.length) {
       panel.style.display = "none";
@@ -2789,23 +2821,49 @@
     if (rightCol) {
       var listRect = list.getBoundingClientRect();
       var r = rightCol.getBoundingClientRect();
-      panel.style.left = (r.left - listRect.left) + "px";
-      panel.style.width = r.width + "px";
+      panel.style.left = (r.left - listRect.left - 4) + "px";
+      panel.style.width = (r.width + 8) + "px";
     }
-    if (scrollToo) list.scrollTop = Math.max(0, top - list.clientHeight * 0.4);
+    if (scrollToo) rsScrollTo(top - list.clientHeight * RS_STOP_RATIO, true);
   }
 
-  // パネルのタップで1行だけ確認を進める（pointerup で受ける: ダブルタップ拡大抑止の touchend/click 抑制の影響を受けない。
-  // pointercancel（スクロール開始など）になった時は pointerup が発火しないので自然に進まない）
+  function rsUpdateUndo() {
+    var b = $("rsUndo");
+    if (b) b.disabled = !rs.session || rs.session.idx <= 0;
+  }
+
+  // シートのタップで1行だけ公開（pointerup: スクロールになった時は pointercancel になり発火しない）
+  var rsFinishTimer = null;
   function rsAdvance() {
     var session = rs.session, rows = $("rsRows").children;
-    if (session.idx >= rows.length) return;
+    if (!session || session.idx >= rows.length) return;
     var row = rows[session.idx];
     var no = +row.getAttribute("data-no");
     rsConfirm(no);
     row.classList.add("revealed");
     session.idx++;
     rsUpdateCounts();
+    rsUpdateUndo();
+    rsPlacePanel(true);
+    if (session.idx >= rows.length) {
+      clearTimeout(rsFinishTimer);
+      rsFinishTimer = setTimeout(function () {
+        rsFinishTimer = null;
+        if (rs.session === session && session.idx >= $("rsRows").children.length && rsOnScreen()) rsShowResult();
+      }, 650);
+    }
+  }
+  // 戻す: 直前に公開した行をシートの下へ戻す（seen / days の記録は減らさない。表示の進み・確認はシート位置に合わせる）
+  function rsUndo() {
+    var session = rs.session, rows = $("rsRows").children;
+    if (!session || session.idx <= 0) return;
+    clearTimeout(rsFinishTimer); rsFinishTimer = null;
+    session.idx--;
+    var row = rows[session.idx];
+    row.classList.remove("revealed");
+    rsCloseDetail(row);
+    rsUpdateCounts();
+    rsUpdateUndo();
     rsPlacePanel(true);
   }
   $("rsPanel").addEventListener("pointerup", function (e) {
@@ -2815,24 +2873,39 @@
   $("rsPanel").addEventListener("keydown", function (e) {
     if (e.key === "Enter" || e.key === " ") { e.preventDefault(); rsAdvance(); }
   });
+  $("rsUndo").addEventListener("click", rsUndo);
 
-  // 一度めくった行をタップで赤シートを戻す／再表示する（確認数・seen・todayCount は変えない）
-  function rsToggleRowCover(row) {
-    if (!row || !rs.session) return;
-    var rows = $("rsRows").children;
-    var i = Array.prototype.indexOf.call(rows, row);
-    if (i < 0 || i >= rs.session.idx) return;
+  // 「開く」: 公開済みの行に、覚え方と例文を行の下に表示（一覧の詳細と同じ内容・読むだけ）
+  function rsCloseDetail(row) {
+    var d = row.querySelector(".rs-detail");
+    if (d) d.remove();
+    var b = row.querySelector(".rs-open");
+    if (b) { b.textContent = "開く"; b.setAttribute("aria-expanded", "false"); }
+    if (rs.session && rs.session.openDetail) delete rs.session.openDetail[row.getAttribute("data-no")];
+  }
+  function rsToggleDetail(btn) {
+    var row = btn.closest(".rs-row");
+    if (!row || !row.classList.contains("revealed")) return;
     var no = +row.getAttribute("data-no");
-    if (!rs.session.closed) rs.session.closed = {};
-    if (row.classList.contains("revealed")) {
-      row.classList.remove("revealed");
-      row.classList.add("rs-closed");
-      rs.session.closed[no] = true;
+    if (row.querySelector(".rs-detail")) {
+      rsCloseDetail(row);
     } else {
-      row.classList.remove("rs-closed");
-      row.classList.add("revealed");
-      delete rs.session.closed[no];
+      var w = wordByNo[no];
+      var d = document.createElement("div");
+      d.className = "rs-detail";
+      var tip = getEffectiveTip(no);
+      var html = "";
+      if (tip) html += '<div class="rs-detail-line"><span class="detail-label">覚え方</span><p>' + escapeHtml(tip) + "</p></div>";
+      if (w.example) html += '<div class="rs-detail-line"><span class="detail-label">例文</span><p>' + escapeHtml(w.example) + "</p>" +
+        (w.exampleJa ? '<p class="ja">' + escapeHtml(w.exampleJa) + "</p>" : "") + "</div>";
+      if (!html) html = '<div class="rs-detail-line"><p class="ja">詳細はありません</p></div>';
+      d.innerHTML = html;
+      row.appendChild(d);
+      btn.textContent = "閉じる";
+      btn.setAttribute("aria-expanded", "true");
+      rs.session.openDetail[no] = true;
     }
+    rsPlacePanel(false);
   }
 
   // マーカーの丸ボタン: その行・数字だけ更新（一覧全体は再描画しない）
@@ -2853,15 +2926,16 @@
     if (e.button != null && e.button > 0) return;
     var btn = e.target.closest(".rs-mark");
     if (btn) { rsToggleMarkBtn(btn); return; }
-    var row = e.target.closest(".rs-row");
-    if (row) rsToggleRowCover(row);
+    var ob = e.target.closest(".rs-open");
+    if (ob) rsToggleDetail(ob);
   });
   // キーボード操作(Enter/Space)の click だけ受ける: e.detail===0 がキーボード起点の目印。タップは pointerup 側で処理済みなので二重に切り替えない。
   $("rsRows").addEventListener("click", function (e) {
     if (e.detail !== 0) return;
     var btn = e.target.closest(".rs-mark");
-    if (!btn) return;
-    rsToggleMarkBtn(btn);
+    if (btn) { rsToggleMarkBtn(btn); return; }
+    var ob = e.target.closest(".rs-open");
+    if (ob) rsToggleDetail(ob);
   });
 
   function rsOnScreen() { return !$("rsOverlay").hidden && !$("rsMain").hidden; }
@@ -2870,6 +2944,7 @@
 
   // 終了画面: 「終える」で表示。確認なしで戻れるよう、ここで必ず保存を確定する。
   function rsShowResult() {
+    clearTimeout(rsFinishTimer); rsFinishTimer = null;
     rsFlushSave();
     $("rsResultConfirm").textContent = rs.session.idx;
     $("rsResultMark").textContent = rsMarkCountNow();

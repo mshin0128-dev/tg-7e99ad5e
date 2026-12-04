@@ -272,7 +272,7 @@
         <p class="st-desc" id="openaiKeyStatus" style="margin-top:8px;">未設定です（なくても動作します）</p>
       </div>
     </div>
-    <p class="footer-note">データ出典：TOEIC単語帳 全1500語（セット1〜15）<br>v2026.12.04b</p>
+    <p class="footer-note">データ出典：TOEIC単語帳 全1500語（セット1〜15）<br>v2026.12.05b</p>
   </section>
 </div>
 
@@ -342,13 +342,16 @@
 
   <div class="rs-screen" id="rsMain" hidden>
     <div class="rs-header" id="rsHeader">
-      <button type="button" class="rs-back" id="rsBack" aria-label="戻る">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg>
+      <button type="button" class="rs-back" id="rsBack" aria-label="閉じる">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg>
       </button>
       <div class="rs-prog-wrap">
         <div class="bar-track rs-bar-track"><div class="bar-fill" id="rsProgBar" style="width:0%"></div></div>
       </div>
       <div class="rs-prog-text" id="rsProgText">0 / 0</div>
+      <button type="button" class="rs-back rs-undo" id="rsUndo" aria-label="1行戻す" disabled>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14L4 9l5-5"></path><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"></path></svg>
+      </button>
     </div>
     <div class="rs-title-row">
       <span class="rs-title" id="rsTitle"></span>
@@ -366,7 +369,7 @@
         <div class="rs-bottom-stat"><div class="num" id="rsConfirmCount">0</div><div class="lbl">確認</div></div>
         <div class="rs-bottom-stat"><div class="num" id="rsMarkCount">0</div><div class="lbl">マーカー</div></div>
       </div>
-      <button type="button" class="btn primary" id="rsFinish">終える</button>
+      <button type="button" class="btn rs-finish-pill" id="rsFinish">終える</button>
     </div>
   </div>
 

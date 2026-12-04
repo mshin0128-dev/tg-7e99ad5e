@@ -566,32 +566,32 @@ html[data-theme="dark"] .choice-btn[aria-checked="true"] { color: #1C1826; }
 .rs-left-text-wrap { display: flex; flex-direction: column; min-width: 0; }
 .rs-left-text { font-size: 15px; font-weight: 700; min-width: 0; overflow-wrap: break-word; hyphens: none; }
 .rs-pos { flex: none; font-size: 11px; color: var(--sub); border: none; border-radius: 0; padding: 0; margin-top: 1px; }
-.rs-right-col { position: relative; font-size: 14px; color: var(--text); min-width: 0; overflow-wrap: anywhere; }
-.rs-right-text { display: block; min-width: 0; overflow-wrap: anywhere; }
-.rs-right-hint { display: block; font-size: 10px; font-weight: 600; color: var(--sub); line-height: 1.2; margin-top: 2px; visibility: hidden; }
-.rs-row.revealed .rs-right-hint { visibility: visible; }
-.rs-cover {
-  display: none; position: absolute; top: -8px; bottom: -8px; left: -4px; right: -4px;
-  background: #D63A42; border-radius: 10px; color: #fff; font-size: 11px; font-weight: 700;
-  align-items: center; justify-content: center; text-align: center; padding: 0 6px;
-  pointer-events: none; z-index: 2; user-select: none;
+.rs-right-col { position: relative; font-size: 14px; color: var(--text); min-width: 0; display: flex; align-items: center; gap: 6px; }
+.rs-right-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.rs-open {
+  flex: none; min-height: 28px; padding: 0 9px; border-radius: 8px; border: 1px solid var(--border);
+  background: rgba(127,127,127,0.16); color: var(--sub); font-size: 11px; font-weight: 700; line-height: 1;
+  touch-action: manipulation; -webkit-tap-highlight-color: transparent;
 }
-.rs-row.rs-closed .rs-right-text,
-.rs-row.rs-closed .rs-right-hint { visibility: hidden; }
-.rs-row.rs-closed .rs-cover { display: flex; }
+.rs-row:not(.revealed) .rs-open { visibility: hidden; }
+.rs-detail { grid-column: 1 / -1; font-size: 13px; color: var(--text); border-top: 1px dashed var(--border); padding-top: 8px; }
+.rs-detail-line + .rs-detail-line { margin-top: 8px; }
+.rs-detail-line p { margin: 2px 0 0; overflow-wrap: anywhere; }
+.rs-detail-line p.ja { color: var(--sub); }
 
 .rs-row.rs-marked { background: rgba(214,58,66,0.12); }
 .rs-row.rs-marked .rs-left-text { color: var(--danger); }
 .rs-row.revealed.rs-marked .rs-right-text { text-decoration: underline; text-decoration-color: var(--danger); }
 
 .rs-panel {
-  position: absolute; top: 0; left: 53.5%; width: calc(46.5% - 12px); background: #D63A42; border-radius: 12px; box-shadow: 0 6px 18px rgba(214,58,66,0.35);
-  display: flex; flex-direction: column; align-items: center; padding-top: 14px; color: #fff; border: none; z-index: 5;
-  touch-action: manipulation; -webkit-tap-highlight-color: transparent; user-select: none;
-  transition: top .12s var(--ease-out), height .12s var(--ease-out);
+  position: absolute; top: 0; left: 53.5%; width: calc(46.5% - 12px); background: #E5323C; border-radius: 12px; box-shadow: 0 6px 18px rgba(229,50,60,0.30);
+  display: flex; flex-direction: column; align-items: center; padding-top: 12px; color: #fff; border: none; z-index: 5;
+  touch-action: manipulation; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none;
+  transition: top .18s cubic-bezier(.2,.7,.3,1), height .18s cubic-bezier(.2,.7,.3,1);
 }
 .rs-panel-label { font-size: 13px; font-weight: 700; text-align: center; padding: 0 8px; }
 .rs-panel-chev { width: 16px; height: 16px; margin-top: 4px; flex: none; }
+.rs-undo[disabled] { opacity: .35; }
 
 .rs-bottom {
   flex: none; display: flex; align-items: center; gap: 14px;
@@ -603,6 +603,7 @@ html[data-theme="dark"] .choice-btn[aria-checked="true"] { color: #1C1826; }
 .rs-bottom-stat .num { font-size: 20px; font-weight: 800; color: var(--text); font-variant-numeric: tabular-nums; }
 .rs-bottom-stat .lbl { font-size: 11px; color: var(--sub); }
 #rsFinish { flex: none; min-width: 96px; min-height: 44px; }
+.btn.rs-finish-pill { background: var(--text); color: var(--card); border: none; border-radius: 999px; font-weight: 800; padding: 0 24px; }
 
 @media (prefers-reduced-motion: reduce) {
   .rs-panel { transition: none; }
