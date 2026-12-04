@@ -56,6 +56,13 @@
     </div>
     <h2 class="view-title">単語一覧</h2>
     <div class="chip-row" id="listRangeChips"></div>
+    <button type="button" class="btn block rs-open-btn" id="rsOpenBtn">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="3.5" y="5" width="17" height="14" rx="2.4"></rect>
+        <line x1="3.5" y1="12" x2="20.5" y2="12"></line>
+      </svg>
+      <span></span>
+    </button>
     <div class="search-wrap">
       <input type="text" id="listSearch" placeholder="英単語・意味・No.で検索" aria-label="検索" autocomplete="off">
     </div>
@@ -265,7 +272,7 @@
         <p class="st-desc" id="openaiKeyStatus" style="margin-top:8px;">未設定です（なくても動作します）</p>
       </div>
     </div>
-    <p class="footer-note">データ出典：TOEIC単語帳 全1500語（セット1〜15）<br>v2026.11.17</p>
+    <p class="footer-note">データ出典：TOEIC単語帳 全1500語（セット1〜15）<br>v2026.12.04a</p>
   </section>
 </div>
 
@@ -308,6 +315,75 @@
 </nav>
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<div class="rs-overlay" id="rsOverlay" hidden>
+  <div class="rs-screen" id="rsStart">
+    <div class="rs-start-card">
+      <h2 class="rs-start-title">赤シート</h2>
+      <p class="rs-start-target" id="rsStartTarget"></p>
+      <div class="field">
+        <label class="field-label">隠す側</label>
+        <div class="seg" id="rsHideSeg">
+          <button type="button" class="seg-btn" data-hide="meaning">意味を隠す</button>
+          <button type="button" class="seg-btn" data-hide="word">英語を隠す</button>
+        </div>
+      </div>
+      <div class="field">
+        <label class="field-label">順番</label>
+        <div class="seg" id="rsOrderSeg">
+          <button type="button" class="seg-btn" data-order="random">ランダム</button>
+          <button type="button" class="seg-btn" data-order="set">セット順</button>
+        </div>
+      </div>
+      <button type="button" class="btn primary block" id="rsStartBtn">始める</button>
+      <button type="button" class="btn block" id="rsStartClose">閉じる</button>
+    </div>
+  </div>
+
+  <div class="rs-screen" id="rsMain" hidden>
+    <div class="rs-header" id="rsHeader">
+      <button type="button" class="rs-back" id="rsBack" aria-label="戻る">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg>
+      </button>
+      <div class="rs-prog-wrap">
+        <div class="bar-track rs-bar-track"><div class="bar-fill" id="rsProgBar" style="width:0%"></div></div>
+      </div>
+      <div class="rs-prog-text" id="rsProgText">0 / 0</div>
+    </div>
+    <div class="rs-title-row">
+      <span class="rs-title" id="rsTitle"></span>
+      <span class="rs-hide-note" id="rsHideNote" style="display:none;">英語を隠す</span>
+    </div>
+    <div class="rs-list" id="rsList">
+      <div class="rs-rows" id="rsRows"></div>
+      <button type="button" class="rs-panel" id="rsPanel">
+        <span class="rs-panel-label">タップでめくる</span>
+        <svg class="rs-panel-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg>
+      </button>
+    </div>
+    <div class="rs-bottom" id="rsBottom">
+      <div class="rs-bottom-stats">
+        <div class="rs-bottom-stat"><div class="num" id="rsConfirmCount">0</div><div class="lbl">確認</div></div>
+        <div class="rs-bottom-stat"><div class="num" id="rsMarkCount">0</div><div class="lbl">マーカー</div></div>
+      </div>
+      <button type="button" class="btn primary" id="rsFinish">終える</button>
+    </div>
+  </div>
+
+  <div class="rs-screen" id="rsResult" hidden>
+    <div class="rs-start-card rs-result-card">
+      <h2 class="rs-start-title">終了</h2>
+      <div class="result-stat-row">
+        <div class="result-stat"><div class="num" id="rsResultConfirm">0</div><div class="lbl">確認</div></div>
+        <div class="result-stat"><div class="num" id="rsResultMark">0</div><div class="lbl">マーカー</div></div>
+      </div>
+      <button type="button" class="btn primary block" id="rsAgainMarked">マーカーだけでもう一周</button>
+      <button type="button" class="btn block" id="rsAgainAll">もう一度（全部）</button>
+      <button type="button" class="btn block" id="rsToStart">設定を変える</button>
+      <button type="button" class="btn block" id="rsClose">閉じる</button>
+    </div>
+  </div>
+</div>
 
 <noscript><p class="notice">TOEIC単語帳の利用には JavaScript を有効にしてください。</p></noscript>
 <script src="words.js"></script>

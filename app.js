@@ -44,7 +44,9 @@
   ALL_WORDS.forEach(function (w) { wordByNo[w.no] = w; });
 
   var DEFAULT_DAILY_GOAL = 20;
-  var progress = { learned: {}, history: {}, sessions: [], cycles: {}, tips: {}, days: {}, settings: { dailyGoal: DEFAULT_DAILY_GOAL }, flags: {}, srs: {}, checkedAt: {} };
+  var REDSHEET_PREFS_KEY = "toeic:v1:redsheet_prefs";
+  var SEEN_MAX_DAYS = 400;
+  var progress = { learned: {}, history: {}, sessions: [], cycles: {}, tips: {}, days: {}, settings: { dailyGoal: DEFAULT_DAILY_GOAL }, flags: {}, srs: {}, checkedAt: {}, seen: {} };
 
   function $(id) { return document.getElementById(id); }
   function hasOwn(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
@@ -157,8 +159,17 @@
     if (el) el.hidden = !show;
   }
 
+  function pruneSeen() {
+    if (!progress.seen) return;
+    var keys = Object.keys(progress.seen).sort();
+    if (keys.length > SEEN_MAX_DAYS) {
+      keys.slice(0, keys.length - SEEN_MAX_DAYS).forEach(function (k) { delete progress.seen[k]; });
+    }
+  }
+
   function saveProgress() {
     if (wordsMissing) return; // 単語ゼロの状態で空の進捗を上書きしない
+    pruneSeen();
     try {
       localStorage.setItem(PROGRESS_KEY, JSON.stringify(progress));
       showStorageNotice(false);
@@ -236,7 +247,16 @@
         if (days[dayKeys[i]].indexOf(w.no) !== -1) { checkedAt[w.no] = dayKeys[i]; return; }
       }
     });
-    return { learned: learned, history: history, sessions: sessions, cycles: cycles, tips: tips, days: days, settings: { dailyGoal: goal }, flags: flags, srs: srs, checkedAt: checkedAt, migrations: {} };
+    // 今日の学習語数にも数える「めくった語」: { "YYYY-MM-DD"(端末のローカル日付): [単語番号, ...] }。古いデータには無いので空で補う。
+    var seen = {};
+    var ssn = (saved.seen && typeof saved.seen === "object" && !Array.isArray(saved.seen)) ? saved.seen : {};
+    Object.keys(ssn).forEach(function (k) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(k)) return;
+      var dedup = {}, arr = [];
+      numList(ssn[k]).forEach(function (no) { if (!dedup[no]) { dedup[no] = true; arr.push(no); } });
+      if (arr.length) seen[k] = arr;
+    });
+    return { learned: learned, history: history, sessions: sessions, cycles: cycles, tips: tips, days: days, settings: { dailyGoal: goal }, flags: flags, srs: srs, checkedAt: checkedAt, seen: seen, migrations: {} };
   }
 
   // ---------- 間隔反復（忘却曲線） ----------
@@ -460,10 +480,22 @@
     if (!Array.isArray(arr)) arr = progress.days[key] = [];
     if (arr.indexOf(no) === -1) arr.push(no);
   }
-  // 今日の学習語数 = 今チェックが付いている語のうち、チェックした日が今日（ローカル日付）のもの。状態から毎回数える。
+  // 赤シートでめくった語の記録: { "YYYY-MM-DD"(端末のローカル日付): [単語番号, ...] }。今日の学習語数にも数える。
+  function markSeenToday(no) {
+    if (!progress.seen) progress.seen = {};
+    var key = localDateKey(new Date());
+    var arr = progress.seen[key];
+    if (!Array.isArray(arr)) arr = progress.seen[key] = [];
+    if (arr.indexOf(no) === -1) arr.push(no);
+  }
+  // 今日の学習語数 = 「今チェックが付いている語のうち、チェックした日が今日（ローカル日付）のもの」と「今日めくった語(seen)」の和集合。状態から毎回数える。
   function todayCount() {
     var ca = progress.checkedAt || {}, today = localDateKey(new Date()), n = 0;
-    ALL_WORDS.forEach(function (w) { if (progress.learned[w.no] && ca[w.no] === today) n++; });
+    var seenToday = {};
+    (progress.seen && progress.seen[today] || []).forEach(function (no) { seenToday[no] = true; });
+    ALL_WORDS.forEach(function (w) {
+      if ((progress.learned[w.no] && ca[w.no] === today) || seenToday[w.no]) n++;
+    });
     return n;
   }
   function dailyGoal() {
@@ -1013,6 +1045,7 @@
 
   // mode: "open"=画面を開いた時（チップも行もスタッガー） / "pick"=セット切替（行だけ） / 未指定=アニメなし
   function renderList(mode) {
+    updateRsOpenBtn();
     var animate = mode === "open" || mode === "pick";
     renderListChips(mode === "open");
     var ul = $("listWords");
@@ -2452,6 +2485,7 @@
     if (hasOwn(p, "flags") && !isPlainObject(p.flags)) return "flags";
     if (hasOwn(p, "srs") && !isPlainObject(p.srs)) return "srs";
     if (hasOwn(p, "checkedAt") && !isPlainObject(p.checkedAt)) return "checkedAt";
+    if (hasOwn(p, "seen") && !isPlainObject(p.seen)) return "seen";
     if (hasOwn(p, "settings") && !isPlainObject(p.settings)) return "settings";
     return null;
   }
@@ -2512,6 +2546,311 @@
     renderAll();
     showToast("学習記録をリセットしました");
   });
+
+  // ---------- 赤シート ----------
+  var rs = { range: null, hide: "meaning", order: "random", session: null, saveTimer: null };
+
+  function loadRsPrefs() {
+    var p = null;
+    try { p = JSON.parse(localStorage.getItem(REDSHEET_PREFS_KEY)); } catch (e) { p = null; }
+    rs.hide = (p && (p.hide === "meaning" || p.hide === "word")) ? p.hide : "meaning";
+    rs.order = (p && (p.order === "random" || p.order === "set")) ? p.order : "random";
+  }
+  function saveRsPrefs() {
+    try { localStorage.setItem(REDSHEET_PREFS_KEY, JSON.stringify({ hide: rs.hide, order: rs.order })); } catch (e) {}
+  }
+
+  function updateRsOpenBtn() {
+    var span = $("rsOpenBtn") && $("rsOpenBtn").querySelector("span");
+    if (span) span.textContent = rangeLabel(state.list.range) + "を赤シートで覚える";
+  }
+
+  function rsShowScreen(id) {
+    ["rsStart", "rsMain", "rsResult"].forEach(function (sid) { $(sid).hidden = sid !== id; });
+  }
+
+  function rsOrderNos(nos) {
+    return rs.order === "set" ? nos.slice().sort(function (a, b) { return a - b; }) : shuffle(nos);
+  }
+
+  function rsRenderStart() {
+    var words = wordsInRange(rs.range);
+    $("rsStartTarget").textContent = rangeLabel(rs.range) + " · No." + rs.range + " · " + words.length + "語";
+    Array.prototype.forEach.call($("rsHideSeg").querySelectorAll(".seg-btn"), function (btn) {
+      btn.classList.toggle("active", btn.getAttribute("data-hide") === rs.hide);
+    });
+    Array.prototype.forEach.call($("rsOrderSeg").querySelectorAll(".seg-btn"), function (btn) {
+      btn.classList.toggle("active", btn.getAttribute("data-order") === rs.order);
+    });
+  }
+
+  function rsOpen() {
+    rs.range = state.list.range;
+    loadRsPrefs();
+    $("rsOverlay").hidden = false;
+    document.body.classList.add("rs-lock");
+    rsRenderStart();
+    rsShowScreen("rsStart");
+  }
+
+  function rsCloseOverlay() {
+    if (rs.session) rsFlushSave();
+    $("rsOverlay").hidden = true;
+    document.body.classList.remove("rs-lock");
+    renderAll();
+  }
+
+  // nos = このセッションで扱う全語番号。rsStartRound は「周回」単位（並び順と確認数だけリセット）。
+  function rsStartRound(nos, keepMarks) {
+    if (!keepMarks) rs.session.marks = {};
+    rs.session.again = !!keepMarks; // マーカーだけでもう一周: タイトルに「マーカーのみ」を付ける
+    rs.session.nos = nos;
+    rs.session.idx = 0;
+    rs.session.confirmedSet = {};
+    rsShowScreen("rsMain");
+    if (typeof rsRenderMain === "function") rsRenderMain();
+  }
+  function rsStartSession(nos) {
+    rs.session = { range: rs.range, nos: nos, idx: 0, marks: {}, confirmedSet: {} };
+    rsStartRound(rsOrderNos(nos), false);
+  }
+  function rsAgainMarked() {
+    var marked = Object.keys(rs.session.marks).map(function (s) { return +s; });
+    rsStartRound(rsOrderNos(marked), true);
+  }
+  function rsAgainAll() {
+    rsStartSession(wordsInRange(rs.range).map(function (w) { return w.no; }));
+  }
+
+  function rsIsMarked(no) { return !!(rs.session && rs.session.marks[no]); }
+  function rsMarkCountNow() { return rs.session ? Object.keys(rs.session.marks).length : 0; }
+  // マーカーON/OFF と ★フラグ・覚えたの連動。このセッションが足した分だけ戻す（history/srs には触らない）。
+  function rsSetMark(no, on) {
+    var marks = rs.session.marks;
+    if (on) {
+      if (marks[no]) return;
+      var flagAdded = !isFlagged(no);
+      if (flagAdded) progress.flags[no] = true;
+      var unlearned = false, prevCheckedAt = null;
+      if (progress.learned[no]) {
+        unlearned = true;
+        prevCheckedAt = progress.checkedAt[no] || null;
+        progress.learned[no] = false;
+        delete progress.checkedAt[no];
+      }
+      marks[no] = { flagAdded: flagAdded, unlearned: unlearned, prevCheckedAt: prevCheckedAt };
+    } else {
+      var m = marks[no];
+      if (!m) return;
+      if (m.flagAdded) delete progress.flags[no];
+      if (m.unlearned) {
+        progress.learned[no] = true;
+        if (m.prevCheckedAt) progress.checkedAt[no] = m.prevCheckedAt;
+        else delete progress.checkedAt[no];
+      }
+      delete marks[no];
+    }
+    rsScheduleSave();
+  }
+
+  function rsConfirm(no) {
+    rs.session.confirmedSet[no] = true;
+    noteStudied(no);
+    markSeenToday(no);
+    rsScheduleSave();
+  }
+
+  function rsScheduleSave() {
+    clearTimeout(rs.saveTimer);
+    rs.saveTimer = setTimeout(function () { rs.saveTimer = null; saveProgress(); }, 300);
+  }
+  function rsFlushSave() {
+    if (rs.saveTimer) { clearTimeout(rs.saveTimer); rs.saveTimer = null; }
+    saveProgress();
+  }
+  document.addEventListener("visibilitychange", function () {
+    if (document.visibilityState === "hidden" && rs.saveTimer) rsFlushSave();
+  });
+  window.addEventListener("pagehide", function () { if (rs.saveTimer) rsFlushSave(); });
+
+  $("rsOpenBtn").addEventListener("click", rsOpen);
+  $("rsHideSeg").addEventListener("click", function (e) {
+    var btn = e.target.closest(".seg-btn");
+    if (!btn) return;
+    rs.hide = btn.getAttribute("data-hide");
+    saveRsPrefs();
+    rsRenderStart();
+  });
+  $("rsOrderSeg").addEventListener("click", function (e) {
+    var btn = e.target.closest(".seg-btn");
+    if (!btn) return;
+    rs.order = btn.getAttribute("data-order");
+    saveRsPrefs();
+    rsRenderStart();
+  });
+  $("rsStartBtn").addEventListener("click", function () {
+    rsStartSession(wordsInRange(rs.range).map(function (w) { return w.no; }));
+  });
+  $("rsStartClose").addEventListener("click", rsCloseOverlay);
+
+  // 画面本体の描画: 行一覧（丸ボタン・左右の語）とパネル・カウンタ
+  function rsRenderMain() {
+    var session = rs.session;
+    var total = wordsInRange(session.range).length;
+    var markerOnly = !!session.again || session.nos.length < total;
+    $("rsTitle").textContent = "赤シート " + (rs.order === "set" ? "セット順" : "ランダム") + (markerOnly ? " · マーカーのみ" : "");
+    $("rsHideNote").style.display = rs.hide === "word" ? "" : "none";
+
+    var rowsWrap = $("rsRows");
+    rowsWrap.innerHTML = "";
+    session.nos.forEach(function (no, i) {
+      var w = wordByNo[no];
+      var wordLeft = rs.hide === "meaning"; // true: 左=英語/右=意味, false: 左=意味/右=英語
+      var marked = rsIsMarked(no);
+      var row = document.createElement("div");
+      row.className = "rs-row" + (marked ? " rs-marked" : "") + (i < session.idx ? " revealed" : "");
+      row.setAttribute("data-no", no);
+
+      var left = document.createElement("div");
+      left.className = "rs-left-col";
+      var markBtn = document.createElement("button");
+      markBtn.type = "button";
+      markBtn.className = "rs-mark" + (marked ? " on" : "");
+      markBtn.setAttribute("aria-pressed", String(marked));
+      markBtn.setAttribute("aria-label", (marked ? "マーカーを外す: " : "マーカーを付ける: ") + w.word);
+      markBtn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"></circle></svg>';
+      left.appendChild(markBtn);
+      var leftTextWrap = document.createElement("div");
+      leftTextWrap.className = "rs-left-text-wrap";
+      var leftText = document.createElement("span");
+      leftText.className = "rs-left-text";
+      leftText.textContent = wordLeft ? w.word : w.meaning;
+      leftTextWrap.appendChild(leftText);
+      if (wordLeft && w.pos) {
+        var pos = document.createElement("span");
+        pos.className = "rs-pos";
+        pos.textContent = w.pos;
+        leftTextWrap.appendChild(pos);
+      }
+      left.appendChild(leftTextWrap);
+      row.appendChild(left);
+
+      var right = document.createElement("div");
+      right.className = "rs-right-col";
+      right.textContent = wordLeft ? w.meaning : w.word;
+      row.appendChild(right);
+
+      rowsWrap.appendChild(row);
+    });
+
+    $("rsList").scrollTop = 0;
+    rsUpdateCounts();
+    rsPlacePanel(false);
+  }
+
+  function rsUpdateCounts() {
+    var session = rs.session, idx = session.idx, total = session.nos.length;
+    $("rsProgText").textContent = idx + " / " + total;
+    $("rsProgBar").style.width = (total ? idx / total * 100 : 0) + "%";
+    $("rsConfirmCount").textContent = idx;
+    $("rsMarkCount").textContent = rsMarkCountNow();
+  }
+
+  // パネルを現在行(idx)の上端からリスト末尾まで覆う位置・大きさに置く。右列の実測位置に幅・左位置を合わせる。
+  function rsPlacePanel(scrollToo) {
+    var list = $("rsList"), rowsWrap = $("rsRows"), panel = $("rsPanel");
+    rowsWrap.style.paddingBottom = Math.round(list.clientHeight * 0.6) + "px";
+    var rows = rowsWrap.children, idx = rs.session.idx;
+    if (idx >= rows.length) {
+      panel.style.display = "none";
+      return;
+    }
+    panel.style.display = "";
+    var row = rows[idx];
+    var top = row.offsetTop;
+    var bottom = rowsWrap.offsetTop + rowsWrap.scrollHeight;
+    panel.style.top = top + "px";
+    panel.style.height = Math.max(44, bottom - top) + "px";
+    var rightCol = row.querySelector(".rs-right-col");
+    if (rightCol) {
+      var listRect = list.getBoundingClientRect();
+      var r = rightCol.getBoundingClientRect();
+      panel.style.left = (r.left - listRect.left) + "px";
+      panel.style.width = r.width + "px";
+    }
+    if (scrollToo) list.scrollTop = Math.max(0, top - list.clientHeight * 0.4);
+  }
+
+  // パネルのタップで1行だけ確認を進める（pointerup で受ける: ダブルタップ拡大抑止の touchend/click 抑制の影響を受けない。
+  // pointercancel（スクロール開始など）になった時は pointerup が発火しないので自然に進まない）
+  function rsAdvance() {
+    var session = rs.session, rows = $("rsRows").children;
+    if (session.idx >= rows.length) return;
+    var row = rows[session.idx];
+    var no = +row.getAttribute("data-no");
+    rsConfirm(no);
+    row.classList.add("revealed");
+    session.idx++;
+    rsUpdateCounts();
+    rsPlacePanel(true);
+  }
+  $("rsPanel").addEventListener("pointerup", function (e) {
+    if (e.button != null && e.button > 0) return;
+    rsAdvance();
+  });
+  $("rsPanel").addEventListener("keydown", function (e) {
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); rsAdvance(); }
+  });
+
+  // マーカーの丸ボタン: その行・数字だけ更新（一覧全体は再描画しない）
+  function rsToggleMarkBtn(btn) {
+    var row = btn.closest(".rs-row");
+    var no = +row.getAttribute("data-no");
+    var on = !rsIsMarked(no);
+    rsSetMark(no, on);
+    var w = wordByNo[no];
+    btn.classList.toggle("on", on);
+    btn.setAttribute("aria-pressed", String(on));
+    btn.setAttribute("aria-label", (on ? "マーカーを外す: " : "マーカーを付ける: ") + w.word);
+    row.classList.toggle("rs-marked", on);
+    $("rsMarkCount").textContent = rsMarkCountNow();
+  }
+  // タップはダブルタップ拡大抑止の影響を受けない pointerup で受ける（スクロール中の pointercancel では発火しない）
+  $("rsRows").addEventListener("pointerup", function (e) {
+    if (e.button != null && e.button > 0) return;
+    var btn = e.target.closest(".rs-mark");
+    if (!btn) return;
+    rsToggleMarkBtn(btn);
+  });
+  // キーボード操作(Enter/Space)の click だけ受ける: e.detail===0 がキーボード起点の目印。タップは pointerup 側で処理済みなので二重に切り替えない。
+  $("rsRows").addEventListener("click", function (e) {
+    if (e.detail !== 0) return;
+    var btn = e.target.closest(".rs-mark");
+    if (!btn) return;
+    rsToggleMarkBtn(btn);
+  });
+
+  function rsOnScreen() { return !$("rsOverlay").hidden && !$("rsMain").hidden; }
+  window.addEventListener("resize", function () { if (rsOnScreen()) rsPlacePanel(false); });
+  window.addEventListener("orientationchange", function () { if (rsOnScreen()) rsPlacePanel(false); });
+
+  // 終了画面: 「終える」で表示。確認なしで戻れるよう、ここで必ず保存を確定する。
+  function rsShowResult() {
+    rsFlushSave();
+    $("rsResultConfirm").textContent = rs.session.idx;
+    $("rsResultMark").textContent = rsMarkCountNow();
+    $("rsAgainMarked").disabled = rsMarkCountNow() === 0;
+    rsShowScreen("rsResult");
+  }
+  $("rsFinish").addEventListener("click", rsShowResult);
+  $("rsBack").addEventListener("click", rsCloseOverlay);
+  $("rsAgainMarked").addEventListener("click", function () {
+    if ($("rsAgainMarked").disabled) return;
+    rsAgainMarked();
+  });
+  $("rsAgainAll").addEventListener("click", rsAgainAll);
+  $("rsToStart").addEventListener("click", function () { rsRenderStart(); rsShowScreen("rsStart"); });
+  $("rsClose").addEventListener("click", rsCloseOverlay);
 
   function renderAll() {
     renderStudyStats();
