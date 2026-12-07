@@ -50,23 +50,27 @@
   </header>
 
   <section class="view active" id="view-list">
-    <div class="card mb" id="homeCard">
-      <div id="homeStats"></div>
-      <button type="button" class="btn primary block review-btn" id="reviewBtn">今日の復習<span id="reviewCount"></span></button>
+    <div class="wide-side">
+      <div class="card mb" id="homeCard">
+        <div id="homeStats"></div>
+        <button type="button" class="btn primary block review-btn" id="reviewBtn">今日の復習<span id="reviewCount"></span></button>
+      </div>
+      <h2 class="view-title">単語一覧</h2>
+      <div class="chip-row" id="listRangeChips"></div>
+      <button type="button" class="btn block rs-open-btn" id="rsOpenBtn">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3.5" y="5" width="17" height="14" rx="2.4"></rect>
+          <line x1="3.5" y1="12" x2="20.5" y2="12"></line>
+        </svg>
+        <span></span>
+      </button>
     </div>
-    <h2 class="view-title">単語一覧</h2>
-    <div class="chip-row" id="listRangeChips"></div>
-    <button type="button" class="btn block rs-open-btn" id="rsOpenBtn">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <rect x="3.5" y="5" width="17" height="14" rx="2.4"></rect>
-        <line x1="3.5" y1="12" x2="20.5" y2="12"></line>
-      </svg>
-      <span></span>
-    </button>
-    <div class="search-wrap">
-      <input type="text" id="listSearch" placeholder="英単語・意味・No.で検索" aria-label="検索" autocomplete="off">
+    <div class="wide-main">
+      <div class="search-wrap">
+        <input type="text" id="listSearch" placeholder="英単語・意味・No.で検索" aria-label="検索" autocomplete="off">
+      </div>
+      <ul class="word-list" id="listWords"></ul>
     </div>
-    <ul class="word-list" id="listWords"></ul>
   </section>
 
   <section class="view" id="view-flip">
@@ -180,33 +184,37 @@
   </section>
 
   <section class="view" id="view-progress">
-    <h2 class="view-title">進み具合</h2>
-    <div class="card mb" id="progStats"></div>
-    <div class="card mb">
-      <div class="bar-row" style="margin-bottom:0;">
-        <div class="bar-label"><span class="nm">全体の習得</span><span class="vv" id="progOverallText">0 / 1500</span></div>
-        <div class="bar-track"><div class="bar-fill" id="progOverallBar" style="width:0%"></div></div>
+    <div class="wide-col wide-col-a">
+      <h2 class="view-title">進み具合</h2>
+      <div class="card mb" id="progStats"></div>
+      <div class="card mb">
+        <div class="bar-row" style="margin-bottom:0;">
+          <div class="bar-label"><span class="nm">全体の習得</span><span class="vv" id="progOverallText">0 / 1500</span></div>
+          <div class="bar-track"><div class="bar-fill" id="progOverallBar" style="width:0%"></div></div>
+        </div>
       </div>
+      <h2 class="view-title sub">セットごとの習得</h2>
+      <div class="card mb" id="progRangeLearned"></div>
     </div>
-    <h2 class="view-title sub">セットごとの習得</h2>
-    <div class="card mb" id="progRangeLearned"></div>
-    <h2 class="view-title sub">セットごとの正答率</h2>
-    <div class="card mb" id="progRangeAccuracy"></div>
-    <h2 class="view-title sub">学習記録カレンダー</h2>
-    <div class="card mb" id="progCalendarCard">
-      <div class="cal-header">
-        <button type="button" class="btn" id="calPrevBtn" aria-label="前の月">&lt;</button>
-        <div class="cal-title" id="calTitle"></div>
-        <button type="button" class="btn" id="calNextBtn" aria-label="次の月">&gt;</button>
+    <div class="wide-col wide-col-b">
+      <h2 class="view-title sub">セットごとの正答率</h2>
+      <div class="card mb" id="progRangeAccuracy"></div>
+      <h2 class="view-title sub">学習記録カレンダー</h2>
+      <div class="card mb" id="progCalendarCard">
+        <div class="cal-header">
+          <button type="button" class="btn" id="calPrevBtn" aria-label="前の月">&lt;</button>
+          <div class="cal-title" id="calTitle"></div>
+          <button type="button" class="btn" id="calNextBtn" aria-label="次の月">&gt;</button>
+        </div>
+        <div class="cal-weekdays" id="calWeekdays"></div>
+        <div class="cal-grid" id="calGrid"></div>
+        <div class="cal-summary" id="calSummary"></div>
+        <p class="import-msg err" id="calUnknownMsg" style="display:none;"></p>
+        <div id="calDayDetail"></div>
       </div>
-      <div class="cal-weekdays" id="calWeekdays"></div>
-      <div class="cal-grid" id="calGrid"></div>
-      <div class="cal-summary" id="calSummary"></div>
-      <p class="import-msg err" id="calUnknownMsg" style="display:none;"></p>
-      <div id="calDayDetail"></div>
+      <h2 class="view-title sub">テストの記録</h2>
+      <div class="card" id="progSessionList"></div>
     </div>
-    <h2 class="view-title sub">テストの記録</h2>
-    <div class="card" id="progSessionList"></div>
   </section>
 
   <section class="view" id="view-settings">
@@ -272,7 +280,7 @@
         <p class="st-desc" id="openaiKeyStatus" style="margin-top:8px;">未設定です（なくても動作します）</p>
       </div>
     </div>
-    <p class="footer-note">データ出典：TOEIC単語帳 全1500語（セット1〜15）<br>v2026.12.05b</p>
+    <p class="footer-note">データ出典：TOEIC単語帳 全1500語（セット1〜15）<br>v2026.12.07a</p>
   </section>
 </div>
 
@@ -370,6 +378,7 @@
         <div class="rs-bottom-stat"><div class="num" id="rsMarkCount">0</div><div class="lbl">マーカー</div></div>
       </div>
       <button type="button" class="btn rs-finish-pill" id="rsFinish">終える</button>
+      <p class="rs-keyhint">スペース / ↓ で次を開く　← / Backspace で戻す</p>
     </div>
   </div>
 

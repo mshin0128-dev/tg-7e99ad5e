@@ -2875,6 +2875,25 @@
   });
   $("rsUndo").addEventListener("click", rsUndo);
 
+  // キーボード操作（Mac向け）: スペース/↓で次へ、←/Backspaceで戻す
+  document.addEventListener("keydown", function (e) {
+    if (!rsOnScreen()) return;
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.repeat || e.defaultPrevented) return;
+    var tag = e.target && e.target.tagName;
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (e.target && e.target.isContentEditable)) return;
+    if (e.key === " " || e.key === "ArrowDown") {
+      if (tag === "BUTTON" && e.key === " ") return;
+      e.preventDefault();
+      rsAdvance();
+      return;
+    }
+    if (e.key === "Backspace" || e.key === "ArrowLeft") {
+      e.preventDefault();
+      rsUndo();
+    }
+  });
+
   // 「開く」: 公開済みの行に、覚え方と例文を行の下に表示（一覧の詳細と同じ内容・読むだけ）
   function rsCloseDetail(row) {
     var d = row.querySelector(".rs-detail");
@@ -2925,9 +2944,9 @@
   $("rsRows").addEventListener("pointerup", function (e) {
     if (e.button != null && e.button > 0) return;
     var btn = e.target.closest(".rs-mark");
-    if (btn) { rsToggleMarkBtn(btn); return; }
+    if (btn) { rsToggleMarkBtn(btn); if (e.pointerType === "mouse") btn.blur(); return; }
     var ob = e.target.closest(".rs-open");
-    if (ob) rsToggleDetail(ob);
+    if (ob) { rsToggleDetail(ob); if (e.pointerType === "mouse") ob.blur(); }
   });
   // キーボード操作(Enter/Space)の click だけ受ける: e.detail===0 がキーボード起点の目印。タップは pointerup 側で処理済みなので二重に切り替えない。
   $("rsRows").addEventListener("click", function (e) {

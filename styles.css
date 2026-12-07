@@ -608,3 +608,84 @@ html[data-theme="dark"] .choice-btn[aria-checked="true"] { color: #1C1826; }
 @media (prefers-reduced-motion: reduce) {
   .rs-panel { transition: none; }
 }
+
+/* ---- MacBook幅（900px以上）のワイドレイアウト ---- */
+.wide-side, .wide-main, .wide-col { display: contents; }
+.rs-keyhint { display: none; }
+
+@media (min-width: 900px) {
+  #app { max-width: none; }
+  .appbar { padding-left: 32px; padding-right: 32px; }
+  .appbar-row { max-width: 1200px; margin: 0 auto; }
+
+  .view { max-width: 1200px; margin: 0 auto; padding: 16px 32px 24px; }
+
+  #view-list.active {
+    display: grid;
+    grid-template-columns: 400px minmax(0,1fr);
+    gap: 32px;
+    align-items: start;
+  }
+  #view-list.active .wide-side,
+  #view-list.active .wide-main { display: block; }
+  @media (min-height: 760px) {
+    #view-list.active .wide-side { position: sticky; top: 16px; }
+  }
+
+  #view-list.active .wide-side .rs-open-btn { margin-bottom: 0; }
+  #view-list.active .wide-side #homeCard { margin-bottom: 12px; }
+  #view-flip, #view-test, #view-settings { max-width: 760px; }
+  #view-flip .chip-row,
+  #view-test .chip-row:not(#testCountChips),
+  #view-settings .chip-row:not(#testCountChips) {
+    grid-template-columns: repeat(5, 1fr);
+  }
+
+  #view-progress.active {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0,1fr));
+    gap: 0 32px;
+    align-items: start;
+  }
+  #view-progress.active .wide-col { display: block; }
+
+  #rsMain:not([hidden]) {
+    display: grid;
+    grid-template-columns: minmax(0,860px) 280px;
+    grid-template-rows: auto auto minmax(0,1fr);
+    column-gap: 24px;
+    justify-content: center;
+    padding: 0 32px 24px;
+  }
+  #rsMain:not([hidden]) #rsHeader { grid-column: 1; grid-row: 1; }
+  #rsMain:not([hidden]) .rs-title-row { grid-column: 1; grid-row: 2; }
+  #rsMain:not([hidden]) #rsList { grid-column: 1; grid-row: 3; margin: 0; }
+  #rsMain:not([hidden]) #rsBottom {
+    grid-column: 2;
+    grid-row: 2 / 4;
+    align-self: start;
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    background: var(--card);
+    padding: 20px;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 16px;
+  }
+  #rsMain:not([hidden]) .rs-bottom-stats { justify-content: space-around; }
+  #rsMain:not([hidden]) .rs-bottom-stat .num { font-size: 28px; }
+  #rsMain:not([hidden]) #rsFinish { width: 100%; }
+  #rsMain:not([hidden]) .rs-keyhint { margin: 0; text-align: center; line-height: 1.6; }
+
+  #rsList { scrollbar-width: thin; }
+  .rs-panel, .rs-mark, .rs-open, .chip { cursor: pointer; }
+}
+
+@media (min-width: 900px) and (hover: hover) and (pointer: fine) {
+  .rs-keyhint {
+    display: block;
+    font-size: 12px;
+    color: var(--sub);
+  }
+  .rs-panel:hover { filter: brightness(1.06); }
+}
