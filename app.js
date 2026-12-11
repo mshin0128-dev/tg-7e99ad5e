@@ -539,11 +539,9 @@
       '<div class="bar-track" role="progressbar" aria-label="今日の目標" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + pct + '"><div class="bar-fill" style="width:' + pct + '%"></div></div>' + note;
   }
   function renderStudyStats() {
-    var h = $("homeStats"), p = $("progStats");
-    if (!h || !p) return;
-    var html = studyStatsHtml();
-    h.innerHTML = html;
-    p.innerHTML = html;
+    // v2026.12.11a: 最初の画面の統計欄(#homeStats)は削除。進み具合の統計だけ描く
+    var p = $("progStats");
+    if (p) p.innerHTML = studyStatsHtml();
     var cnt = $("reviewCount");
     if (cnt) cnt.textContent = "（" + reviewNos().length + "語）";
   }

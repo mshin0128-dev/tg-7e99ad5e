@@ -510,7 +510,7 @@ li.word-row { transition: background-color .25s ease; }
 .stat-cell .lbl { font-size: 12px; color: var(--sub); }
 .stat-note { font-size: 12px; color: var(--sub); margin-top: 6px; }
 .stat-note.done { color: var(--good); font-weight: 700; }
-.review-btn { margin-top: 12px; }
+.review-btn { margin-top: 0; } /* v2026.12.11a: 上の統計欄を消したので余白なし */
 .review-info { font-size: 13px; color: var(--sub); margin-bottom: 10px; }
 .review-info b { color: var(--text); }
 .goal-input { width: 84px; min-height: 44px; border: 1px solid var(--border); background: var(--card); color: var(--text); border-radius: 14px; padding: 0 12px; font-size: 16px; text-align: center; }
