@@ -116,6 +116,22 @@
     </div>
   </section>
 
+  <section class="view" id="view-redsheet">
+    <div class="wide-col wide-col-a">
+      <h2 class="view-title">赤シート</h2>
+      <div class="chip-row" id="rsSetChips"></div>
+      <div class="card mb" id="rsNowCard"></div>
+      <h2 class="view-title sub">周回の記録</h2>
+      <div class="card mb" id="rsHistoryCard"></div>
+    </div>
+    <div class="wide-col wide-col-b">
+      <h2 class="view-title sub">苦手な語</h2>
+      <div class="card mb" id="rsWeakCard"></div>
+      <h2 class="view-title sub">AI 弱点分析・復習アドバイス</h2>
+      <div class="card mb" id="rsAiCardTab"></div>
+    </div>
+  </section>
+
   <section class="view" id="view-test">
     <h2 class="view-title">テスト</h2>
     <div id="testSetup">
@@ -196,6 +212,9 @@
       <div class="card mb" id="progRangeLearned"></div>
     </div>
     <div class="wide-col wide-col-b">
+      <h2 class="view-title sub">赤シートの記録</h2>
+      <div class="card mb" id="rsProgSummary"></div>
+      <div class="card mb" id="rsAiCardProg"></div>
       <h2 class="view-title sub">セットごとの正答率</h2>
       <div class="card mb" id="progRangeAccuracy"></div>
       <h2 class="view-title sub">学習記録カレンダー</h2>
@@ -270,7 +289,7 @@
     <div class="card mb">
       <div class="settings-row col">
         <div class="st-label" style="margin-bottom:6px;">OpenAI APIキー</div>
-        <div class="st-desc" style="margin-bottom:10px;">入力テストで不正解になった問題だけ、AIに意味の妥当性を確認させます。このとき単語とあなたの回答がOpenAIに送信されます。キーは platform.openai.com で作成できます。支払い登録と、月の利用上限の設定をしておくと安心です。キーがなくてもすべての機能は動作します。</div>
+        <div class="st-desc" style="margin-bottom:10px;">入力テストで不正解になった問題だけ、AIに意味の妥当性を確認させます。このとき単語とあなたの回答がOpenAIに送信されます。テストの再判定と、赤シートのAI弱点分析に使います。キーは platform.openai.com で作成できます。支払い登録と、月の利用上限の設定をしておくと安心です。キーがなくてもすべての機能は動作します。</div>
         <input type="password" id="openaiKeyInput" class="key-input" autocomplete="off" placeholder="APIキーを入力">
         <div class="btn-row" style="margin-top:0;">
           <button type="button" class="btn primary" id="openaiKeySaveBtn">保存</button>
@@ -279,7 +298,7 @@
         <p class="st-desc" id="openaiKeyStatus" style="margin-top:8px;">未設定です（なくても動作します）</p>
       </div>
     </div>
-    <p class="footer-note">データ出典：TOEIC単語帳 全1500語（セット1〜15）<br>v2026.12.11a</p>
+    <p class="footer-note">データ出典：TOEIC単語帳 全1500語（セット1〜15）<br>v2026.12.11b</p>
   </section>
 </div>
 
@@ -301,6 +320,13 @@
       <path d="M8 7V5.5a2 2 0 0 1 2-2H19a2 2 0 0 1 2 2V13a2 2 0 0 1-2 2h-1.5"></path>
     </svg>
     <span>めくる</span>
+  </button>
+  <button type="button" class="tab-btn" data-tab="redsheet" aria-label="赤シート">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <rect x="3.5" y="5" width="17" height="14" rx="2.4"></rect>
+      <line x1="3.5" y1="12" x2="20.5" y2="12"></line>
+    </svg>
+    <span>赤シート</span>
   </button>
   <button type="button" class="tab-btn" data-tab="test" aria-label="テスト">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -373,25 +399,44 @@
     </div>
     <div class="rs-bottom" id="rsBottom">
       <div class="rs-bottom-stats">
-        <div class="rs-bottom-stat"><div class="num" id="rsConfirmCount">0</div><div class="lbl">確認</div></div>
-        <div class="rs-bottom-stat"><div class="num" id="rsMarkCount">0</div><div class="lbl">マーカー</div></div>
+        <div class="rs-bottom-stat"><div class="num" id="rsKnownCount">0</div><div class="lbl">わかった</div></div>
+        <div class="rs-bottom-stat"><div class="num" id="rsRemainCount">0</div><div class="lbl">残り</div></div>
       </div>
-      <button type="button" class="btn rs-finish-pill" id="rsFinish">終える</button>
+      <button type="button" class="btn rs-finish-pill" id="rsNextLap">次の周へ</button>
       <p class="rs-keyhint">スペース / ↓ で次を開く　← / Backspace で戻す</p>
     </div>
   </div>
 
   <div class="rs-screen" id="rsResult" hidden>
     <div class="rs-start-card rs-result-card">
-      <h2 class="rs-start-title">終了</h2>
+      <h2 class="rs-start-title" id="rsLapTitle">1周目 終了</h2>
       <div class="result-stat-row">
-        <div class="result-stat"><div class="num" id="rsResultConfirm">0</div><div class="lbl">確認</div></div>
-        <div class="result-stat"><div class="num" id="rsResultMark">0</div><div class="lbl">マーカー</div></div>
+        <div class="result-stat">
+          <div class="num"><span id="rsLapKnown">0</span> / <span id="rsLapAsked">0</span></div>
+          <div class="lbl">わかった</div>
+        </div>
       </div>
-      <button type="button" class="btn primary block" id="rsAgainMarked">マーカーだけでもう一周</button>
-      <button type="button" class="btn block" id="rsAgainAll">もう一度（全部）</button>
-      <button type="button" class="btn block" id="rsToStart">設定を変える</button>
+      <p class="rs-lap-next" id="rsLapNext"></p>
+      <button type="button" class="btn primary block" id="rsStartNextLap">次の周を始める</button>
+      <button type="button" class="btn block" id="rsLapToRecords">記録を見る</button>
       <button type="button" class="btn block" id="rsClose">閉じる</button>
+    </div>
+  </div>
+
+  <div class="rs-screen" id="rsDone" hidden>
+    <div class="rs-start-card rs-result-card rs-done-card">
+      <div class="rs-done-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="9.5"></circle>
+          <path d="M7.5 12.5l3 3 6-6.5"></path>
+        </svg>
+      </div>
+      <h2 class="rs-start-title" id="rsDoneTitle">完了</h2>
+      <p class="rs-done-sub" id="rsDoneSub"></p>
+      <p class="rs-done-count">このセットの完了　<span id="rsDoneCount">0</span>回</p>
+      <button type="button" class="btn primary block" id="rsNextRound">次の回を始める</button>
+      <button type="button" class="btn block" id="rsDoneToRecords">記録を見る</button>
+      <button type="button" class="btn block" id="rsDoneClose">閉じる</button>
     </div>
   </div>
 </div>

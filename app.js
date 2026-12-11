@@ -45,6 +45,8 @@
 
   var DEFAULT_DAILY_GOAL = 20;
   var REDSHEET_PREFS_KEY = "toeic:v1:redsheet_prefs";
+  var REDSHEET_ROUNDS_KEY = "toeic:v1:redsheet_rounds";
+  var REDSHEET_AI_KEY = "toeic:v1:redsheet_ai";
   var SEEN_MAX_DAYS = 400;
   var progress = { learned: {}, history: {}, sessions: [], cycles: {}, tips: {}, days: {}, settings: { dailyGoal: DEFAULT_DAILY_GOAL }, flags: {}, srs: {}, checkedAt: {}, seen: {} };
 
@@ -969,7 +971,8 @@
       activeCycleKey: null, activeCycleLap: null,
       inputQuestions: [], inputResults: [], currentInputSession: null
     },
-    progress: { expandedSessions: {} }
+    progress: { expandedSessions: {} },
+    rsTab: { range: null, histExpanded: false, weakExpanded: false }
   };
   var lastMainTab = "list";
   var booted = false;
@@ -1001,6 +1004,7 @@
         renderTestSetup(opened);
       }
     }
+    if (name === "redsheet") renderRedsheetTab(opened);
     if (name === "progress") renderProgress();
     if (name === "settings") { refreshOpenaiKeyUI(); $("goalInput").value = dailyGoal(); }
     window.scrollTo(0, 0);
@@ -2102,18 +2106,19 @@
       "{\"results\":[{\"index\": 1, \"acceptable\": true}, ...]}\n\n" + lines.join("\n");
   }
 
-  function callOpenAI(apiKey, promptText) {
+  function callOpenAI(apiKey, promptText, opts) {
+    opts = opts || {};
     return fetch("https://api.openai.com/v1/chat/completions", {
       method: "POST",
       headers: { "Content-Type": "application/json", "Authorization": "Bearer " + apiKey },
       body: JSON.stringify({
         model: OPENAI_MODEL,
         messages: [
-          { role: "system", content: "あなたは英単語テストの採点補助です。指定されたJSONだけを返してください。" },
+          { role: "system", content: opts.system || "あなたは英単語テストの採点補助です。指定されたJSONだけを返してください。" },
           { role: "user", content: promptText }
         ],
         response_format: { type: "json_object" },
-        max_completion_tokens: 400,
+        max_completion_tokens: opts.maxTokens || 400,
         reasoning_effort: "none"
       })
     }).then(function (res) {
@@ -2232,6 +2237,8 @@
 
     renderCalendar();
     renderSessionList();
+    renderRsProgSummary();
+    renderRsAiCards();
   }
 
   function sessionTimestamp(s) {
@@ -2545,9 +2552,132 @@
     showToast("学習記録をリセットしました");
   });
 
-  // ---------- 赤シート ----------
-  var rs = { range: null, hide: "meaning", order: "random", session: null, saveTimer: null };
+  // ---------- 赤シート（周回制） ----------
+  // データ: localStorage "toeic:v1:redsheet_rounds"。読み込みは防御的（壊れていたら空の初期値、存在しない語番号は除外）。
+  function rsDefaultSetData() { return { completions: 0, cur: null, history: [], rounds: [], weak: {} }; }
+  function rsNumListInPool(v, poolSet) {
+    return (Array.isArray(v) ? v : []).filter(function (no) { return typeof no === "number" && poolSet[no]; });
+  }
+  function loadRsRounds() {
+    var p = null;
+    try { p = JSON.parse(localStorage.getItem(REDSHEET_ROUNDS_KEY)); } catch (e) { p = null; }
+    var out = { v: 1, lastRange: null, sets: {} };
+    if (!p || typeof p !== "object") return out;
+    if (typeof p.lastRange === "string" && RANGES.indexOf(p.lastRange) !== -1) out.lastRange = p.lastRange;
+    if (!p.sets || typeof p.sets !== "object") return out;
+    RANGES.forEach(function (rangeKey) {
+      var s = p.sets[rangeKey];
+      if (!s || typeof s !== "object") return;
+      var poolSet = {};
+      wordsInRange(rangeKey).forEach(function (w) { poolSet[w.no] = true; });
+      var d = rsDefaultSetData();
+      d.completions = (typeof s.completions === "number" && s.completions >= 0) ? Math.floor(s.completions) : 0;
+      if (s.cur && typeof s.cur === "object") {
+        var lapNos = rsNumListInPool(s.cur.lapNos, poolSet);
+        if (lapNos.length) {
+          var known = {};
+          if (s.cur.known && typeof s.cur.known === "object") {
+            Object.keys(s.cur.known).forEach(function (no) { if (lapNos.indexOf(+no) !== -1) known[no] = true; });
+          }
+          var idx = (typeof s.cur.idx === "number" && s.cur.idx >= 0) ? Math.min(Math.floor(s.cur.idx), lapNos.length) : 0;
+          d.cur = {
+            round: (typeof s.cur.round === "number" && s.cur.round >= 1) ? Math.floor(s.cur.round) : 1,
+            lap: (typeof s.cur.lap === "number" && s.cur.lap >= 1) ? Math.floor(s.cur.lap) : 1,
+            lapNos: lapNos, known: known, idx: idx,
+            startedAt: (typeof s.cur.startedAt === "string" && s.cur.startedAt) ? s.cur.startedAt : new Date().toISOString(),
+            lapStartedAt: (typeof s.cur.lapStartedAt === "string" && s.cur.lapStartedAt) ? s.cur.lapStartedAt : new Date().toISOString(),
+            order: (s.cur.order === "set" || s.cur.order === "random") ? s.cur.order : undefined
+          };
+        }
+      }
+      if (Array.isArray(s.history)) {
+        d.history = s.history.filter(function (h) { return h && typeof h === "object" && typeof h.round === "number" && typeof h.lap === "number"; })
+          .map(function (h) { return { round: h.round, lap: h.lap, asked: h.asked | 0, known: h.known | 0, at: (typeof h.at === "string") ? h.at : "" }; });
+      }
+      if (Array.isArray(s.rounds)) {
+        d.rounds = s.rounds.filter(function (r) { return r && typeof r === "object" && typeof r.round === "number"; })
+          .map(function (r) { return { round: r.round, laps: r.laps | 0, startedAt: (typeof r.startedAt === "string") ? r.startedAt : "", at: (typeof r.at === "string") ? r.at : "" }; });
+      }
+      if (s.weak && typeof s.weak === "object") {
+        Object.keys(s.weak).forEach(function (no) {
+          if (poolSet[no] && typeof s.weak[no] === "number" && s.weak[no] > 0) d.weak[no] = Math.floor(s.weak[no]);
+        });
+      }
+      out.sets[rangeKey] = d;
+    });
+    return out;
+  }
+  var rsRounds = loadRsRounds();
+  function rsSetData(rangeKey) {
+    if (!rsRounds.sets[rangeKey]) rsRounds.sets[rangeKey] = rsDefaultSetData();
+    return rsRounds.sets[rangeKey];
+  }
+  function saveRsRoundsNow() {
+    if (wordsMissing) return;
+    try { localStorage.setItem(REDSHEET_ROUNDS_KEY, JSON.stringify(rsRounds)); } catch (e) {}
+  }
+  var rsSaveTimer = null;
+  function rsScheduleSave() {
+    clearTimeout(rsSaveTimer);
+    rsSaveTimer = setTimeout(function () { rsSaveTimer = null; saveProgress(); saveRsRoundsNow(); }, 300);
+  }
+  function rsFlushSave() {
+    if (rsSaveTimer) { clearTimeout(rsSaveTimer); rsSaveTimer = null; }
+    saveProgress();
+    saveRsRoundsNow();
+  }
+  document.addEventListener("visibilitychange", function () {
+    if (document.visibilityState === "hidden" && rsSaveTimer) rsFlushSave();
+  });
+  window.addEventListener("pagehide", function () { if (rsSaveTimer) rsFlushSave(); });
 
+  // Asia/Tokyo の「MM/DD HH:MM」表示
+  var RS_AT_FMT = (function () {
+    try { return new Intl.DateTimeFormat("ja-JP", { timeZone: "Asia/Tokyo", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false }); }
+    catch (e) { return null; }
+  })();
+  function rsFormatAt(iso) {
+    var d = iso ? new Date(iso) : null;
+    if (!d || isNaN(d.getTime())) return "";
+    if (RS_AT_FMT) {
+      try {
+        var parts = RS_AT_FMT.formatToParts(d), get = function (t) {
+          var found = parts.filter(function (p) { return p.type === t; })[0];
+          return found ? found.value : "";
+        };
+        return get("month") + "/" + get("day") + " " + get("hour") + ":" + get("minute");
+      } catch (e) {}
+    }
+    return pad2(d.getMonth() + 1) + "/" + pad2(d.getDate()) + " " + pad2(d.getHours()) + ":" + pad2(d.getMinutes());
+  }
+
+  // ---------- onTap: タップ判定（10px以上動いたら移動扱い。#rsList の scrollTop が4px以上変わったらスクロールとみなす） ----------
+  function onTap(el, handler) {
+    var down = null;
+    el.addEventListener("pointerdown", function (e) {
+      if (e.button != null && e.button > 0) return;
+      var list = $("rsList");
+      down = { id: e.pointerId, x: e.clientX, y: e.clientY, scrollTop: list ? list.scrollTop : 0, moved: false };
+    });
+    el.addEventListener("pointermove", function (e) {
+      if (!down || e.pointerId !== down.id) return;
+      if (Math.abs(e.clientX - down.x) > 10 || Math.abs(e.clientY - down.y) > 10) down.moved = true;
+    });
+    el.addEventListener("pointerup", function (e) {
+      if (!down || e.pointerId !== down.id) return;
+      var d = down; down = null;
+      if (e.button != null && e.button > 0) return;
+      if (d.moved) return;
+      var list = $("rsList");
+      var scrollDelta = list ? Math.abs(list.scrollTop - d.scrollTop) : 0;
+      if (scrollDelta >= 4) return;
+      handler(e);
+    });
+    el.addEventListener("pointercancel", function (e) { if (down && e.pointerId === down.id) down = null; });
+  }
+
+  // ---------- 赤シートタブ（現在の状況・履歴・苦手語） ----------
+  var rs = { range: null, hide: "meaning", order: "random" };
   function loadRsPrefs() {
     var p = null;
     try { p = JSON.parse(localStorage.getItem(REDSHEET_PREFS_KEY)); } catch (e) { p = null; }
@@ -2563,12 +2693,325 @@
     if (span) span.textContent = rangeLabel(state.list.range) + "を赤シートで覚える";
   }
 
-  function rsShowScreen(id) {
-    ["rsStart", "rsMain", "rsResult"].forEach(function (sid) { $(sid).hidden = sid !== id; });
+  var RS_FLAG_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 21V4"></path><path d="M5 4h13l-3 4 3 4H5"></path></svg>';
+  var RS_CHECK_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13l4 4L19 7"></path></svg>';
+
+  function rsNowCardHtml(rangeKey) {
+    var data = rsSetData(rangeKey), cur = data.cur;
+    var total = wordsInRange(rangeKey).length;
+    var roundNo = cur ? cur.round : data.completions + 1;
+    var html = "";
+    if (cur) {
+      var knownNow = Object.keys(cur.known).length;
+      var remain = cur.lapNos.length - knownNow;
+      var roundKnown = Math.max(0, total - cur.lapNos.length) + knownNow;
+      var pct = total ? Math.round(roundKnown / total * 100) : 0;
+      html += '<div class="rs-now-round" id="rsNowRound">' + roundNo + '回目 · ' + cur.lap + '周目</div>';
+      html += '<div class="rs-now-line">この周の残り <b id="rsNowRemain">' + remain + '</b>語</div>';
+      html += '<div class="rs-now-line">この回でわかった <b>' + roundKnown + '</b> / ' + total + '語</div>';
+      html += '<div class="rs-now-bar-wrap"><div class="bar-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + pct + '"><div class="bar-fill" style="width:' + pct + '%"></div></div></div>';
+    } else {
+      html += '<div class="rs-now-round" id="rsNowRound">' + roundNo + '回目 · まだ始めていません</div>';
+    }
+    html += '<div class="rs-now-badge">' + RS_FLAG_SVG + '<span>完了 <b id="rsCompletions">' + data.completions + '</b>回</span></div>';
+    html += '<div class="rs-now-actions">';
+    if (cur) {
+      html += '<button type="button" class="btn primary block" id="rsResumeBtn">続きから</button>';
+      html += '<button type="button" class="btn small" id="rsRestartBtn">この回を最初からやり直す</button>';
+    } else {
+      html += '<button type="button" class="btn primary block" id="rsStartRoundBtn">始める</button>';
+    }
+    html += '</div>';
+    return html;
+  }
+  function renderRsNowCard(rangeKey) {
+    var el = $("rsNowCard");
+    el.innerHTML = rsNowCardHtml(rangeKey);
+    var resumeBtn = $("rsResumeBtn");
+    if (resumeBtn) resumeBtn.addEventListener("click", function () { rsResumeRound(rangeKey); });
+    var restartBtn = $("rsRestartBtn");
+    if (restartBtn) restartBtn.addEventListener("click", function () { rsRestartRound(rangeKey); });
+    var startBtn = $("rsStartRoundBtn");
+    if (startBtn) startBtn.addEventListener("click", function () { rsOpenStartScreen(rangeKey); });
   }
 
+  function rsHistoryEntries(rangeKey) {
+    var data = rsSetData(rangeKey), entries = [];
+    data.history.forEach(function (h) { entries.push({ kind: "lap", round: h.round, lap: h.lap, asked: h.asked, known: h.known, at: h.at }); });
+    data.rounds.forEach(function (r) { entries.push({ kind: "round", round: r.round, laps: r.laps, at: r.at }); });
+    // 新しい順。同時刻なら「回の完了」を先に、続いて周の新しい順
+    entries.sort(function (a, b) {
+      var d = (Date.parse(b.at) || 0) - (Date.parse(a.at) || 0);
+      if (d) return d;
+      if (a.round !== b.round) return b.round - a.round;
+      if (a.kind !== b.kind) return a.kind === "round" ? -1 : 1;
+      return (b.lap || 0) - (a.lap || 0);
+    });
+    return entries;
+  }
+  function rsHistoryRowHtml(e) {
+    var when = '<span class="rs-hist-when">' + escapeHtml(rsFormatAt(e.at)) + '</span>';
+    var main = (e.kind === "round")
+      ? e.round + '回目 完了（合計' + e.laps + '周）'
+      : e.round + '回目 · ' + e.lap + '周目 ' + e.known + ' / ' + e.asked + '語 わかった';
+    return '<div class="rs-hist-row" data-round="' + e.round + '"><div class="rs-hist-main">' + escapeHtml(main) + '</div>' + when + '</div>';
+  }
+  function renderRsHistoryCard(rangeKey) {
+    var el = $("rsHistoryCard");
+    var entries = rsHistoryEntries(rangeKey);
+    if (!entries.length) { el.innerHTML = '<p class="empty-msg">まだ記録がありません</p>'; return; }
+    var expanded = !!state.rsTab.histExpanded;
+    var shown = expanded ? entries : entries.slice(0, 20);
+    var html = shown.map(rsHistoryRowHtml).join("");
+    if (!expanded && entries.length > 20) html += '<button type="button" class="btn rs-more-btn" id="rsHistMoreBtn">もっと見る</button>';
+    el.innerHTML = html;
+    var moreBtn = $("rsHistMoreBtn");
+    if (moreBtn) moreBtn.addEventListener("click", function () { state.rsTab.histExpanded = true; renderRsHistoryCard(rangeKey); });
+  }
+
+  function renderRsWeakCard(rangeKey) {
+    var el = $("rsWeakCard");
+    var data = rsSetData(rangeKey);
+    var list = Object.keys(data.weak).map(function (no) { return { no: +no, count: data.weak[no] }; })
+      .filter(function (e) { return !!wordByNo[e.no]; })
+      .sort(function (a, b) { return b.count - a.count || a.no - b.no; });
+    if (!list.length) { el.innerHTML = '<p class="empty-msg">まだありません。2周目以降に残った語がここに入ります</p>'; return; }
+    var expanded = !!state.rsTab.weakExpanded;
+    var shown = expanded ? list : list.slice(0, 20);
+    var html = shown.map(function (e) {
+      var w = wordByNo[e.no];
+      return '<div class="rs-weak-row" data-no="' + e.no + '" data-count="' + e.count + '">' +
+        '<div class="rs-hist-main"><span class="rs-weak-word">' + escapeHtml(w.word) + '</span>' +
+        (w.pos ? '<span class="rs-weak-pos">' + escapeHtml(w.pos) + '</span>' : "") +
+        '<div class="rs-weak-meaning">' + escapeHtml(w.meaning) + '</div></div>' +
+        '<span class="rs-weak-count">残り' + e.count + '回</span></div>';
+    }).join("");
+    if (!expanded && list.length > 20) html += '<button type="button" class="btn rs-more-btn" id="rsWeakMoreBtn">もっと見る</button>';
+    el.innerHTML = html;
+    var moreBtn = $("rsWeakMoreBtn");
+    if (moreBtn) moreBtn.addEventListener("click", function () { state.rsTab.weakExpanded = true; renderRsWeakCard(rangeKey); });
+  }
+
+  // ---------- AI 弱点分析・復習アドバイス（赤シートタブ・進み具合タブの両方） ----------
+  var RS_AI_SYSTEM = "あなたはTOEIC英単語学習のコーチです。日本語で、指定のJSONだけを返してください。";
+  function loadRsAiCache() {
+    try {
+      var v = JSON.parse(localStorage.getItem(REDSHEET_AI_KEY));
+      return (v && typeof v === "object" && v.result && typeof v.result === "object") ? v : null;
+    } catch (e) { return null; }
+  }
+  var rsAiCache = loadRsAiCache();
+  var rsAiState = { loading: false, error: null };
+
+  function rsAiHasRecords() {
+    return Object.keys(rsRounds.sets).some(function (k) {
+      var d = rsRounds.sets[k];
+      return !!(d && (d.completions > 0 || (d.history && d.history.length) || d.cur));
+    });
+  }
+
+  function rsAiBuildPayload() {
+    var sets = [], weakAll = [];
+    RANGES.forEach(function (rangeKey) {
+      var d = rsRounds.sets[rangeKey];
+      if (!d || !(d.completions > 0 || (d.history && d.history.length) || d.cur)) return;
+      var current = null;
+      if (d.cur) {
+        var knownNow = Object.keys(d.cur.known).length;
+        current = { round: d.cur.round, lap: d.cur.lap, remaining: d.cur.lapNos.length - knownNow };
+      }
+      sets.push({
+        set: rangeLabel(rangeKey),
+        words: wordsInRange(rangeKey).length,
+        completions: d.completions,
+        current: current,
+        recentLaps: (d.history || []).slice(-10).map(function (h) { return { round: h.round, lap: h.lap, asked: h.asked, known: h.known }; })
+      });
+      Object.keys(d.weak || {}).forEach(function (no) {
+        var w = wordByNo[+no];
+        if (!w) return;
+        weakAll.push({ word: w.word, pos: w.pos || "", meaning: w.meaning, set: rangeLabel(rangeKey), count: d.weak[no] });
+      });
+    });
+    weakAll.sort(function (a, b) { return b.count - a.count; });
+    return { sets: sets, weakWords: weakAll.slice(0, 20) }; // weakWords = 何周も残った苦手語トップ20（count=残った周の数）
+  }
+
+  function rsAiPromptText(payload) {
+    return "以下は学習者の赤シート周回データ（JSON）です。これをもとに弱点分析と復習アドバイスを作成し、" +
+      "次のJSON形式だけで回答してください（説明文は不要です）: " +
+      "{\"summary\":\"...\",\"trends\":[\"...\"],\"prioritySets\":[{\"set\":\"セット3\",\"reason\":\"...\"}]," +
+      "\"priorityWords\":[{\"word\":\"...\",\"advice\":\"...\"}],\"plan\":[\"...\"]}\n\n" + JSON.stringify(payload);
+  }
+
+  function rsAiResultHtml(result, at) {
+    result = (result && typeof result === "object") ? result : {};
+    var html = '<div class="rs-ai-result">';
+    if (result.summary) html += '<p>' + escapeHtml(String(result.summary)) + '</p>';
+    if (Array.isArray(result.trends) && result.trends.length) {
+      html += '<h4>弱点の傾向</h4><ul>' + result.trends.map(function (t) {
+        return '<li>' + escapeHtml(String(t)) + '</li>';
+      }).join("") + '</ul>';
+    }
+    if (Array.isArray(result.prioritySets) && result.prioritySets.length) {
+      html += '<h4>優先して復習するセット</h4><ul>' + result.prioritySets.map(function (s) {
+        var set = (s && s.set) ? String(s.set) : "", reason = (s && s.reason) ? String(s.reason) : "";
+        return '<li>' + escapeHtml(set) + (reason ? '：' + escapeHtml(reason) : "") + '</li>';
+      }).join("") + '</ul>';
+    }
+    if (Array.isArray(result.priorityWords) && result.priorityWords.length) {
+      html += '<h4>優先して復習する単語</h4><ul>' + result.priorityWords.map(function (w) {
+        var word = (w && w.word) ? String(w.word) : "", advice = (w && w.advice) ? String(w.advice) : "";
+        return '<li>' + escapeHtml(word) + (advice ? '：' + escapeHtml(advice) : "") + '</li>';
+      }).join("") + '</ul>';
+    }
+    if (Array.isArray(result.plan) && result.plan.length) {
+      html += '<h4>進め方</h4><ul>' + result.plan.map(function (p) {
+        return '<li>' + escapeHtml(String(p)) + '</li>';
+      }).join("") + '</ul>';
+    }
+    html += '<p class="rs-ai-at">分析日時 ' + escapeHtml(rsFormatAt(at)) + '</p></div>';
+    return html;
+  }
+
+  function rsAiCardInnerHtml() {
+    var hasKey = !!openaiKey();
+    if (!hasKey) {
+      return '<div class="rs-ai-nokey"><p>AI分析には OpenAI の APIキーが必要です。右上の歯車（設定）で入力してください</p>' +
+        '<button type="button" class="btn rs-ai-settings-btn">設定を開く</button></div>';
+    }
+    if (!rsAiHasRecords()) return '<p class="rs-ai-empty">赤シートを1周以上やると分析できます</p>';
+    var hasCache = !!(rsAiCache && rsAiCache.result);
+    var btnLabel = hasCache ? "もう一度分析する" : "AIで弱点分析・復習アドバイスを見る";
+    if (rsAiState.loading) {
+      return '<button type="button" class="btn primary rs-ai-run" disabled>' + btnLabel + '</button>' +
+        '<div class="rs-ai-loading"><div class="rs-ai-spinner" aria-hidden="true"></div><span>AIが分析しています…</span></div>';
+    }
+    var html = '<button type="button" class="btn primary rs-ai-run">' + btnLabel + '</button>';
+    if (rsAiState.error) html += '<p class="rs-ai-error">' + escapeHtml(rsAiState.error) + '</p>';
+    if (hasCache) html += rsAiResultHtml(rsAiCache.result, rsAiCache.at);
+    return html;
+  }
+
+  function renderRsAiCards() {
+    var html = rsAiCardInnerHtml();
+    ["rsAiCardTab", "rsAiCardProg"].forEach(function (id) {
+      var el = $(id);
+      if (!el) return;
+      el.innerHTML = html;
+      var runBtn = el.querySelector(".rs-ai-run");
+      if (runBtn && !runBtn.disabled) runBtn.addEventListener("click", rsAiRun);
+      var settingsBtn = el.querySelector(".rs-ai-settings-btn");
+      if (settingsBtn) settingsBtn.addEventListener("click", openSettings);
+    });
+  }
+
+  function rsAiRun() {
+    if (rsAiState.loading) return;
+    var key = openaiKey();
+    if (!key || !rsAiHasRecords()) { renderRsAiCards(); return; }
+    rsAiState.loading = true;
+    rsAiState.error = null;
+    renderRsAiCards();
+    callOpenAI(key, rsAiPromptText(rsAiBuildPayload()), { system: RS_AI_SYSTEM, maxTokens: 900 }).then(function (parsed) {
+      rsAiState.loading = false;
+      if (parsed && typeof parsed === "object") {
+        rsAiCache = { at: new Date().toISOString(), result: parsed };
+        try { localStorage.setItem(REDSHEET_AI_KEY, JSON.stringify(rsAiCache)); } catch (e) {}
+      } else {
+        rsAiState.error = "AI分析は使えませんでした";
+      }
+      renderRsAiCards();
+    }).catch(function (e) {
+      rsAiState.loading = false;
+      rsAiState.error = aiFailMessage(e);
+      renderRsAiCards();
+    });
+  }
+
+  // 進み具合タブの「赤シートの記録」セクション
+  function renderRsProgSummary() {
+    var el = $("rsProgSummary");
+    var rows = [];
+    RANGES.forEach(function (rangeKey) {
+      var d = rsRounds.sets[rangeKey];
+      if (!d || !(d.completions > 0 || (d.history && d.history.length) || d.cur)) return;
+      var detail = ['完了' + d.completions + '回'];
+      if (d.cur) {
+        var knownNow = Object.keys(d.cur.known).length;
+        var remain = d.cur.lapNos.length - knownNow;
+        detail.push('進行中 ' + d.cur.lap + '周目 残り' + remain + '語');
+      }
+      detail.push('苦手 ' + Object.keys(d.weak || {}).length + '語');
+      rows.push({ rangeKey: rangeKey, label: rangeLabel(rangeKey), detail: detail.join(' · ') });
+    });
+    if (!rows.length) { el.innerHTML = '<p class="empty-msg">まだ記録がありません</p>'; return; }
+    el.innerHTML = rows.map(function (r) {
+      return '<button type="button" class="rs-prog-row" data-range="' + r.rangeKey + '">' +
+        '<span class="rs-prog-set">' + escapeHtml(r.label) + '</span>' +
+        '<span class="rs-prog-detail">' + escapeHtml(r.detail) + '</span></button>';
+    }).join("");
+    Array.prototype.forEach.call(el.querySelectorAll(".rs-prog-row"), function (row) {
+      row.addEventListener("click", function () {
+        var rk = row.getAttribute("data-range");
+        state.rsTab.range = rk;
+        state.rsTab.histExpanded = false;
+        state.rsTab.weakExpanded = false;
+        rsRounds.lastRange = rk;
+        rsFlushSave();
+        switchTab("redsheet");
+      });
+    });
+  }
+
+  function renderRedsheetTab(animate) {
+    if (!state.rsTab.range || RANGES.indexOf(state.rsTab.range) === -1) {
+      state.rsTab.range = (rsRounds.lastRange && RANGES.indexOf(rsRounds.lastRange) !== -1) ? rsRounds.lastRange : RANGES[0];
+    }
+    var r = state.rsTab.range;
+    renderRangeChips("rsSetChips", r, function (picked) {
+      state.rsTab.range = picked;
+      state.rsTab.histExpanded = false;
+      state.rsTab.weakExpanded = false;
+      rsRounds.lastRange = picked;
+      rsFlushSave();
+      renderRedsheetTab();
+    }, !!animate);
+    renderRsNowCard(r);
+    renderRsHistoryCard(r);
+    renderRsWeakCard(r);
+    renderRsAiCards();
+  }
+
+  $("rsOpenBtn").addEventListener("click", function () {
+    var r = state.list.range;
+    if (RANGES.indexOf(r) === -1) r = RANGES[0];
+    state.rsTab.range = r;
+    state.rsTab.histExpanded = false;
+    state.rsTab.weakExpanded = false;
+    rsRounds.lastRange = r;
+    rsFlushSave();
+    switchTab("redsheet");
+  });
+
+  // ---------- 赤シート練習画面（#rsMain ほか） ----------
+  function rsShowScreen(id) {
+    ["rsStart", "rsMain", "rsResult", "rsDone"].forEach(function (sid) { $(sid).hidden = sid !== id; });
+  }
   function rsOrderNos(nos) {
     return rs.order === "set" ? nos.slice().sort(function (a, b) { return a - b; }) : shuffle(nos);
+  }
+  function rsOpenOverlay() {
+    $("rsOverlay").hidden = false;
+    document.body.classList.add("rs-lock");
+  }
+  function rsCloseOverlay() {
+    rsFlushSave();
+    if (rsCompleteTimer) { clearTimeout(rsCompleteTimer); rsCompleteTimer = null; }
+    if (rsScrollAnim) { cancelAnimationFrame(rsScrollAnim.raf); rsScrollAnim = null; }
+    $("rsOverlay").hidden = true;
+    document.body.classList.remove("rs-lock");
+    renderRedsheetTab();
   }
 
   function rsRenderStart() {
@@ -2581,98 +3024,43 @@
       btn.classList.toggle("active", btn.getAttribute("data-order") === rs.order);
     });
   }
-
-  function rsOpen() {
-    rs.range = state.list.range;
+  function rsOpenStartScreen(rangeKey) {
+    rs.range = rangeKey;
     loadRsPrefs();
-    $("rsOverlay").hidden = false;
-    document.body.classList.add("rs-lock");
+    rsOpenOverlay();
     rsRenderStart();
     rsShowScreen("rsStart");
   }
-
-  function rsCloseOverlay() {
-    if (rs.session) rsFlushSave();
-    $("rsOverlay").hidden = true;
-    document.body.classList.remove("rs-lock");
-    renderAll();
+  function rsResumeRound(rangeKey) {
+    if (!rsSetData(rangeKey).cur) return;
+    rs.range = rangeKey;
+    loadRsPrefs();
+    rsOpenOverlay();
+    rsRenderMainFromCur();
+  }
+  function rsRestartRound(rangeKey) {
+    var data = rsSetData(rangeKey);
+    if (!data.cur) return;
+    if (!window.confirm("この回を最初からやり直します。これまでのチェックは消えます。よろしいですか？")) return;
+    loadRsPrefs();
+    var nos = wordsInRange(rangeKey).map(function (w) { return w.no; });
+    data.cur = {
+      round: data.cur.round, lap: 1, lapNos: rsOrderNos(nos), order: rs.order, known: {}, idx: 0,
+      startedAt: new Date().toISOString(), lapStartedAt: new Date().toISOString()
+    };
+    rsFlushSave();
+    renderRedsheetTab();
+  }
+  function rsBeginNewRound(rangeKey) {
+    var data = rsSetData(rangeKey);
+    var nos = wordsInRange(rangeKey).map(function (w) { return w.no; });
+    data.cur = {
+      round: data.completions + 1, lap: 1, lapNos: rsOrderNos(nos), order: rs.order, known: {}, idx: 0,
+      startedAt: new Date().toISOString(), lapStartedAt: new Date().toISOString()
+    };
+    rsFlushSave();
   }
 
-  // nos = このセッションで扱う全語番号。rsStartRound は「周回」単位（並び順と確認数だけリセット）。
-  function rsStartRound(nos, keepMarks) {
-    if (!keepMarks) rs.session.marks = {};
-    rs.session.again = !!keepMarks; // マーカーだけでもう一周: タイトルに「マーカーのみ」を付ける
-    rs.session.nos = nos;
-    rs.session.idx = 0;
-    rs.session.confirmedSet = {};
-    rs.session.openDetail = {};
-    rsShowScreen("rsMain");
-    if (typeof rsRenderMain === "function") rsRenderMain();
-  }
-  function rsStartSession(nos) {
-    rs.session = { range: rs.range, nos: nos, idx: 0, marks: {}, confirmedSet: {} };
-    rsStartRound(rsOrderNos(nos), false);
-  }
-  function rsAgainMarked() {
-    var marked = Object.keys(rs.session.marks).map(function (s) { return +s; });
-    rsStartRound(rsOrderNos(marked), true);
-  }
-  function rsAgainAll() {
-    rsStartSession(wordsInRange(rs.range).map(function (w) { return w.no; }));
-  }
-
-  function rsIsMarked(no) { return !!(rs.session && rs.session.marks[no]); }
-  function rsMarkCountNow() { return rs.session ? Object.keys(rs.session.marks).length : 0; }
-  // マーカーON/OFF と ★フラグ・覚えたの連動。このセッションが足した分だけ戻す（history/srs には触らない）。
-  function rsSetMark(no, on) {
-    var marks = rs.session.marks;
-    if (on) {
-      if (marks[no]) return;
-      var flagAdded = !isFlagged(no);
-      if (flagAdded) progress.flags[no] = true;
-      var unlearned = false, prevCheckedAt = null;
-      if (progress.learned[no]) {
-        unlearned = true;
-        prevCheckedAt = progress.checkedAt[no] || null;
-        progress.learned[no] = false;
-        delete progress.checkedAt[no];
-      }
-      marks[no] = { flagAdded: flagAdded, unlearned: unlearned, prevCheckedAt: prevCheckedAt };
-    } else {
-      var m = marks[no];
-      if (!m) return;
-      if (m.flagAdded) delete progress.flags[no];
-      if (m.unlearned) {
-        progress.learned[no] = true;
-        if (m.prevCheckedAt) progress.checkedAt[no] = m.prevCheckedAt;
-        else delete progress.checkedAt[no];
-      }
-      delete marks[no];
-    }
-    rsScheduleSave();
-  }
-
-  function rsConfirm(no) {
-    rs.session.confirmedSet[no] = true;
-    noteStudied(no);
-    markSeenToday(no);
-    rsScheduleSave();
-  }
-
-  function rsScheduleSave() {
-    clearTimeout(rs.saveTimer);
-    rs.saveTimer = setTimeout(function () { rs.saveTimer = null; saveProgress(); }, 300);
-  }
-  function rsFlushSave() {
-    if (rs.saveTimer) { clearTimeout(rs.saveTimer); rs.saveTimer = null; }
-    saveProgress();
-  }
-  document.addEventListener("visibilitychange", function () {
-    if (document.visibilityState === "hidden" && rs.saveTimer) rsFlushSave();
-  });
-  window.addEventListener("pagehide", function () { if (rs.saveTimer) rsFlushSave(); });
-
-  $("rsOpenBtn").addEventListener("click", rsOpen);
   $("rsHideSeg").addEventListener("click", function (e) {
     var btn = e.target.closest(".seg-btn");
     if (!btn) return;
@@ -2688,37 +3076,41 @@
     rsRenderStart();
   });
   $("rsStartBtn").addEventListener("click", function () {
-    rsStartSession(wordsInRange(rs.range).map(function (w) { return w.no; }));
+    rsBeginNewRound(rs.range);
+    rsRenderMainFromCur();
   });
   $("rsStartClose").addEventListener("click", rsCloseOverlay);
 
-  // 画面本体の描画: 行一覧（丸ボタン・左右の語）とパネル・カウンタ
-  function rsRenderMain() {
-    var session = rs.session;
-    var total = wordsInRange(session.range).length;
-    var markerOnly = !!session.again || session.nos.length < total;
-    $("rsTitle").textContent = "赤シート " + (rs.order === "set" ? "セット順" : "ランダム") + (markerOnly ? " · マーカーのみ" : "");
+  // 画面本体の描画: 行一覧（チェック丸・左右の語）とパネル・カウンタ
+  function rsRenderMainFromCur() {
+    var cur = rsSetData(rs.range).cur;
+    if (!cur) return;
+    var lap1Order = (cur.order === "set" || cur.order === "random") ? cur.order : rs.order; // 1周目はその回を始めたときの順番
+    var orderLabel = cur.lap === 1 ? (lap1Order === "set" ? "セット順" : "ランダム") : "ランダム";
+    var remain = cur.lapNos.length - Object.keys(cur.known).length;
+    $("rsTitle").textContent = rangeLabel(rs.range) + " · " + cur.round + "回目 · " + cur.lap + "周目（残り" + remain + "語・" + orderLabel + "）";
     $("rsHideNote").style.display = rs.hide === "word" ? "" : "none";
 
     var rowsWrap = $("rsRows");
     rowsWrap.innerHTML = "";
-    session.nos.forEach(function (no, i) {
+    cur.lapNos.forEach(function (no, i) {
       var w = wordByNo[no];
+      if (!w) return;
       var wordLeft = rs.hide === "meaning"; // true: 左=英語/右=意味, false: 左=意味/右=英語
-      var marked = rsIsMarked(no);
+      var known = !!cur.known[no];
       var row = document.createElement("div");
-      row.className = "rs-row" + (marked ? " rs-marked" : "") + (i < session.idx ? " revealed" : "");
+      row.className = "rs-row" + (known ? " rs-known" : "") + (i < cur.idx ? " revealed" : "");
       row.setAttribute("data-no", no);
 
       var left = document.createElement("div");
       left.className = "rs-left-col";
-      var markBtn = document.createElement("button");
-      markBtn.type = "button";
-      markBtn.className = "rs-mark" + (marked ? " on" : "");
-      markBtn.setAttribute("aria-pressed", String(marked));
-      markBtn.setAttribute("aria-label", (marked ? "マーカーを外す: " : "マーカーを付ける: ") + w.word);
-      markBtn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"></circle></svg>';
-      left.appendChild(markBtn);
+      var chk = document.createElement("button");
+      chk.type = "button";
+      chk.className = "rs-check";
+      chk.setAttribute("aria-pressed", String(known));
+      chk.setAttribute("aria-label", (known ? "チェックを外す: " : "わかったにチェック: ") + w.word);
+      chk.innerHTML = '<span class="rs-check-circle">' + RS_CHECK_SVG + '</span>';
+      left.appendChild(chk);
       var leftTextWrap = document.createElement("div");
       leftTextWrap.className = "rs-left-text-wrap";
       var leftText = document.createElement("span");
@@ -2753,19 +3145,26 @@
     });
 
     if (rsScrollAnim) { cancelAnimationFrame(rsScrollAnim.raf); rsScrollAnim = null; }
-    clearTimeout(rsFinishTimer); rsFinishTimer = null;
+    if (rsCompleteTimer) { clearTimeout(rsCompleteTimer); rsCompleteTimer = null; }
     $("rsList").scrollTop = 0;
     rsUpdateCounts();
     rsUpdateUndo();
     rsPlacePanel(false);
+    rsShowScreen("rsMain");
+    rsMaybeScheduleCompletion();
   }
 
   function rsUpdateCounts() {
-    var session = rs.session, idx = session.idx, total = session.nos.length;
+    var cur = rsSetData(rs.range).cur;
+    if (!cur) return;
+    var idx = cur.idx, total = cur.lapNos.length;
     $("rsProgText").textContent = idx + " / " + total;
     $("rsProgBar").style.width = (total ? idx / total * 100 : 0) + "%";
-    $("rsConfirmCount").textContent = idx;
-    $("rsMarkCount").textContent = rsMarkCountNow();
+    var known = Object.keys(cur.known).length, remain = total - known;
+    $("rsKnownCount").textContent = known;
+    $("rsRemainCount").textContent = remain;
+    var btn = $("rsNextLap");
+    if (btn) btn.textContent = remain === 0 ? "完了" : "次の周へ（残り" + remain + "語）";
   }
 
   // シート上端の目安（リスト表示域の上から何割の位置で止めて、以降はリストを自動スクロールするか）
@@ -2804,8 +3203,9 @@
   function rsPlacePanel(scrollToo) {
     var list = $("rsList"), rowsWrap = $("rsRows"), panel = $("rsPanel");
     rowsWrap.style.paddingBottom = Math.round(list.clientHeight * 0.62) + "px";
-    var rows = rowsWrap.children, idx = rs.session.idx;
-    if (idx >= rows.length) {
+    var cur = rsSetData(rs.range).cur;
+    var rows = rowsWrap.children, idx = cur ? cur.idx : 0;
+    if (!cur || idx >= rows.length) {
       panel.style.display = "none";
       return;
     }
@@ -2826,48 +3226,41 @@
   }
 
   function rsUpdateUndo() {
+    var cur = rsSetData(rs.range).cur;
     var b = $("rsUndo");
-    if (b) b.disabled = !rs.session || rs.session.idx <= 0;
+    if (b) b.disabled = !cur || cur.idx <= 0;
   }
 
   // シートのタップで1行だけ公開（pointerup: スクロールになった時は pointercancel になり発火しない）
-  var rsFinishTimer = null;
   function rsAdvance() {
-    var session = rs.session, rows = $("rsRows").children;
-    if (!session || session.idx >= rows.length) return;
-    var row = rows[session.idx];
+    var cur = rsSetData(rs.range).cur, rows = $("rsRows").children;
+    if (!cur || cur.idx >= rows.length) return;
+    var row = rows[cur.idx];
     var no = +row.getAttribute("data-no");
-    rsConfirm(no);
+    noteStudied(no);
+    markSeenToday(no);
+    cur.idx++;
     row.classList.add("revealed");
-    session.idx++;
+    rsScheduleSave();
     rsUpdateCounts();
     rsUpdateUndo();
     rsPlacePanel(true);
-    if (session.idx >= rows.length) {
-      clearTimeout(rsFinishTimer);
-      rsFinishTimer = setTimeout(function () {
-        rsFinishTimer = null;
-        if (rs.session === session && session.idx >= $("rsRows").children.length && rsOnScreen()) rsShowResult();
-      }, 650);
-    }
   }
-  // 戻す: 直前に公開した行をシートの下へ戻す（seen / days の記録は減らさない。表示の進み・確認はシート位置に合わせる）
+  // 戻す: 直前に公開した行をシートの下へ戻す（seen / days の記録は減らさない。表示の進みだけシート位置に合わせる）
   function rsUndo() {
-    var session = rs.session, rows = $("rsRows").children;
-    if (!session || session.idx <= 0) return;
-    clearTimeout(rsFinishTimer); rsFinishTimer = null;
-    session.idx--;
-    var row = rows[session.idx];
+    var cur = rsSetData(rs.range).cur;
+    if (!cur || cur.idx <= 0) return;
+    cur.idx--;
+    var rows = $("rsRows").children;
+    var row = rows[cur.idx];
     row.classList.remove("revealed");
     rsCloseDetail(row);
+    rsScheduleSave();
     rsUpdateCounts();
     rsUpdateUndo();
     rsPlacePanel(true);
   }
-  $("rsPanel").addEventListener("pointerup", function (e) {
-    if (e.button != null && e.button > 0) return;
-    rsAdvance();
-  });
+  onTap($("rsPanel"), function () { rsAdvance(); });
   $("rsPanel").addEventListener("keydown", function (e) {
     if (e.key === "Enter" || e.key === " ") { e.preventDefault(); rsAdvance(); }
   });
@@ -2898,7 +3291,6 @@
     if (d) d.remove();
     var b = row.querySelector(".rs-open");
     if (b) { b.textContent = "開く"; b.setAttribute("aria-expanded", "false"); }
-    if (rs.session && rs.session.openDetail) delete rs.session.openDetail[row.getAttribute("data-no")];
   }
   function rsToggleDetail(btn) {
     var row = btn.closest(".rs-row");
@@ -2920,63 +3312,129 @@
       row.appendChild(d);
       btn.textContent = "閉じる";
       btn.setAttribute("aria-expanded", "true");
-      rs.session.openDetail[no] = true;
     }
     rsPlacePanel(false);
   }
 
-  // マーカーの丸ボタン: その行・数字だけ更新（一覧全体は再描画しない）
-  function rsToggleMarkBtn(btn) {
-    var row = btn.closest(".rs-row");
-    var no = +row.getAttribute("data-no");
-    var on = !rsIsMarked(no);
-    rsSetMark(no, on);
-    var w = wordByNo[no];
-    btn.classList.toggle("on", on);
-    btn.setAttribute("aria-pressed", String(on));
-    btn.setAttribute("aria-label", (on ? "マーカーを外す: " : "マーカーを付ける: ") + w.word);
-    row.classList.toggle("rs-marked", on);
-    $("rsMarkCount").textContent = rsMarkCountNow();
+  // 行のチェック丸: その行・下部カウンタだけ更新（一覧全体は再描画しない）
+  function rsToggleKnownByNo(no) {
+    var cur = rsSetData(rs.range).cur;
+    if (!cur) return;
+    var on = !cur.known[no];
+    if (on) cur.known[no] = true; else delete cur.known[no];
+    rsScheduleSave();
+    var row = $("rsRows").querySelector('.rs-row[data-no="' + no + '"]');
+    if (row) {
+      row.classList.toggle("rs-known", on);
+      var btn = row.querySelector(".rs-check");
+      if (btn) {
+        btn.setAttribute("aria-pressed", String(on));
+        var w = wordByNo[no];
+        btn.setAttribute("aria-label", (on ? "チェックを外す: " : "わかったにチェック: ") + (w ? w.word : ""));
+      }
+    }
+    rsUpdateCounts();
+    rsMaybeScheduleCompletion();
   }
-  // タップはダブルタップ拡大抑止の影響を受けない pointerup で受ける（スクロール中の pointercancel では発火しない）
-  $("rsRows").addEventListener("pointerup", function (e) {
-    if (e.button != null && e.button > 0) return;
-    var btn = e.target.closest(".rs-mark");
-    if (btn) { rsToggleMarkBtn(btn); if (e.pointerType === "mouse") btn.blur(); return; }
+  onTap($("rsRows"), function (e) {
     var ob = e.target.closest(".rs-open");
-    if (ob) { rsToggleDetail(ob); if (e.pointerType === "mouse") ob.blur(); }
+    if (ob) { rsToggleDetail(ob); return; }
+    var row = e.target.closest(".rs-row");
+    if (row) rsToggleKnownByNo(+row.getAttribute("data-no"));
   });
-  // キーボード操作(Enter/Space)の click だけ受ける: e.detail===0 がキーボード起点の目印。タップは pointerup 側で処理済みなので二重に切り替えない。
+  // キーボード操作(Enter/Space)の click だけ受ける: e.detail===0 がキーボード起点の目印。タップは pointerup 側（onTap）で処理済みなので二重に切り替えない。
   $("rsRows").addEventListener("click", function (e) {
     if (e.detail !== 0) return;
-    var btn = e.target.closest(".rs-mark");
-    if (btn) { rsToggleMarkBtn(btn); return; }
     var ob = e.target.closest(".rs-open");
-    if (ob) rsToggleDetail(ob);
+    if (ob) { rsToggleDetail(ob); return; }
+    var row = e.target.closest(".rs-row");
+    if (row) rsToggleKnownByNo(+row.getAttribute("data-no"));
   });
 
   function rsOnScreen() { return !$("rsOverlay").hidden && !$("rsMain").hidden; }
   window.addEventListener("resize", function () { if (rsOnScreen()) rsPlacePanel(false); });
   window.addEventListener("orientationchange", function () { if (rsOnScreen()) rsPlacePanel(false); });
 
-  // 終了画面: 「終える」で表示。確認なしで戻れるよう、ここで必ず保存を確定する。
-  function rsShowResult() {
-    clearTimeout(rsFinishTimer); rsFinishTimer = null;
-    rsFlushSave();
-    $("rsResultConfirm").textContent = rs.session.idx;
-    $("rsResultMark").textContent = rsMarkCountNow();
-    $("rsAgainMarked").disabled = rsMarkCountNow() === 0;
+  // 周の終わり・回の完了
+  function rsShowLapResultScreen(finishedLap, asked, known, leftoverCount, nextLapNo) {
+    $("rsLapTitle").textContent = finishedLap + "周目 終了";
+    $("rsLapKnown").textContent = known;
+    $("rsLapAsked").textContent = asked;
+    $("rsLapNext").textContent = "次は残り" + leftoverCount + "語をランダムで出します";
+    $("rsStartNextLap").textContent = nextLapNo + "周目を始める";
     rsShowScreen("rsResult");
   }
-  $("rsFinish").addEventListener("click", rsShowResult);
+  function rsShowDoneScreen(rangeKey, round, laps, completions) {
+    var total = wordsInRange(rangeKey).length;
+    $("rsDoneTitle").textContent = round + "回目 完了";
+    $("rsDoneSub").textContent = "合計" + laps + "周 · " + total + "語すべてわかった";
+    $("rsDoneCount").textContent = completions;
+    $("rsNextRound").textContent = (round + 1) + "回目を始める";
+    rsShowScreen("rsDone");
+  }
+  // 周を終える（ボタンでの明示的終了、または全語チェック後の自動完了の両方から呼ぶ）
+  function rsEndLap() {
+    if (rsCompleteTimer) { clearTimeout(rsCompleteTimer); rsCompleteTimer = null; }
+    var data = rsSetData(rs.range), cur = data.cur;
+    if (!cur) return;
+    var asked = cur.lapNos.length, knownCount = 0, leftover = [];
+    cur.lapNos.forEach(function (no) {
+      if (cur.known[no]) knownCount++; else leftover.push(no);
+    });
+    data.history.push({ round: cur.round, lap: cur.lap, asked: asked, known: knownCount, at: new Date().toISOString() });
+    if (leftover.length === 0) {
+      data.rounds.push({ round: cur.round, laps: cur.lap, startedAt: cur.startedAt, at: new Date().toISOString() });
+      data.completions++;
+      var doneRound = cur.round, doneLaps = cur.lap, doneCompletions = data.completions, doneRange = rs.range;
+      data.cur = null;
+      rsFlushSave();
+      rsShowDoneScreen(doneRange, doneRound, doneLaps, doneCompletions);
+    } else {
+      leftover.forEach(function (no) { data.weak[no] = (data.weak[no] || 0) + 1; });
+      var finishedLap = cur.lap;
+      data.cur = {
+        round: cur.round, lap: cur.lap + 1, lapNos: shuffle(leftover), known: {}, idx: 0,
+        startedAt: cur.startedAt, lapStartedAt: new Date().toISOString()
+      };
+      rsFlushSave();
+      rsShowLapResultScreen(finishedLap, asked, knownCount, leftover.length, cur.lap + 1);
+    }
+  }
+  // 周の全語にチェックが付いたら650ms後に自動で回を完了（その間にチェックを外したら取り消し）
+  var rsCompleteTimer = null;
+  function rsMaybeScheduleCompletion() {
+    var range = rs.range;
+    var cur = rsSetData(range).cur;
+    if (!cur) { if (rsCompleteTimer) { clearTimeout(rsCompleteTimer); rsCompleteTimer = null; } return; }
+    var allKnown = cur.lapNos.length > 0 && cur.lapNos.every(function (no) { return !!cur.known[no]; });
+    if (!allKnown) {
+      if (rsCompleteTimer) { clearTimeout(rsCompleteTimer); rsCompleteTimer = null; }
+      return;
+    }
+    if (rsCompleteTimer) return;
+    var round = cur.round, lap = cur.lap;
+    rsCompleteTimer = setTimeout(function () {
+      rsCompleteTimer = null;
+      if (rs.range !== range || !rsOnScreen()) return;
+      var liveCur = rsSetData(range).cur;
+      if (!liveCur || liveCur.round !== round || liveCur.lap !== lap) return;
+      var stillAll = liveCur.lapNos.length > 0 && liveCur.lapNos.every(function (no) { return !!liveCur.known[no]; });
+      if (!stillAll) return;
+      rsEndLap();
+    }, 650);
+  }
+
+  $("rsNextLap").addEventListener("click", rsEndLap);
   $("rsBack").addEventListener("click", rsCloseOverlay);
-  $("rsAgainMarked").addEventListener("click", function () {
-    if ($("rsAgainMarked").disabled) return;
-    rsAgainMarked();
-  });
-  $("rsAgainAll").addEventListener("click", rsAgainAll);
-  $("rsToStart").addEventListener("click", function () { rsRenderStart(); rsShowScreen("rsStart"); });
+  $("rsStartNextLap").addEventListener("click", function () { rsRenderMainFromCur(); });
+  $("rsLapToRecords").addEventListener("click", rsCloseOverlay);
   $("rsClose").addEventListener("click", rsCloseOverlay);
+  $("rsNextRound").addEventListener("click", function () {
+    rsBeginNewRound(rs.range);
+    rsRenderMainFromCur();
+  });
+  $("rsDoneToRecords").addEventListener("click", rsCloseOverlay);
+  $("rsDoneClose").addEventListener("click", rsCloseOverlay);
 
   function renderAll() {
     renderStudyStats();
@@ -2985,6 +3443,7 @@
     renderFlipChips();
     flipBuildDeck();
     renderTestSetup();
+    renderRedsheetTab();
     renderProgress();
   }
 
