@@ -1,6 +1,6 @@
 /* TOEIC単語帳 Service Worker — アプリシェルをキャッシュしてオフラインで開けるようにする。
    アプリのファイルを更新したら CACHE_VERSION を上げること（古いキャッシュは activate で削除される）。 */
-var CACHE_VERSION = "v2026.12.11c";
+var CACHE_VERSION = "v2026.12.11d";
 var CACHE_NAME = "toeic-shell-" + CACHE_VERSION;
 var SHELL = [
   "./",

@@ -571,17 +571,17 @@
     return out;
   }
 
-  function renderHistoryBlock(no) {
+  // 一覧行用: ○×の履歴を直近6件だけ1行の小さなドットで（×回数・正答率の文字行は出さない）
+  function renderHistoryDots(no) {
     var h = getHistory(no);
-    if (!h) return '<div class="hist-wrap"><span class="hist-none">まだ記録なし</span></div>';
-    var chars = "", good = 0, miss = 0;
-    for (var i = 0; i < h.length; i++) {
-      if (h.charAt(i) === "○") { good++; chars += '<span class="hist-good">○</span>'; }
-      else { miss++; chars += '<span class="hist-bad">×</span>'; }
+    if (!h) return "";
+    var good = 0, miss = 0, chars = "";
+    for (var i = 0; i < h.length; i++) { if (h.charAt(i) === "○") good++; else miss++; }
+    var tail = h.slice(-6);
+    for (var j = 0; j < tail.length; j++) {
+      chars += tail.charAt(j) === "○" ? '<span class="hist-good">○</span>' : '<span class="hist-bad">×</span>';
     }
-    var acc = Math.round((good / h.length) * 100);
-    return '<div class="hist-wrap"><div class="hist-str">' + chars + '</div>' +
-      '<div class="hist-stats">×' + miss + '回 ・ 正答率' + acc + '%</div></div>';
+    return '<span class="w-hist" aria-label="記録 ×' + miss + '回 正答率' + Math.round(good / h.length * 100) + '%">' + chars + '</span>';
   }
 
   // ---------- 覚え方（hint）の編集 ----------
@@ -1094,10 +1094,9 @@
       var textWrap = document.createElement("div");
       textWrap.className = "row-text";
       textWrap.innerHTML =
-        '<div class="row-wordcol"><div class="row-top"><span class="w-no">No.' + w.no + '</span>' +
+        '<div class="row-wordcol"><span class="w-no">No.' + w.no + '</span>' +
         '<span class="w-word">' + escapeHtml(w.word) + '</span>' +
-        '<span class="w-pos">' + escapeHtml(w.pos || "") + '</span></div>' +
-        '<div class="row-hist">' + renderHistoryBlock(w.no) + '</div></div>' +
+        '<span class="w-sub"><span class="w-pos">' + escapeHtml(w.pos || "") + '</span>' + renderHistoryDots(w.no) + '</span></div>' +
         '<div class="w-meaning">' + escapeHtml(w.meaning || "") + '</div>';
       textWrap.setAttribute("role", "button");
       textWrap.setAttribute("tabindex", "0");
@@ -1114,8 +1113,10 @@
 
       main.appendChild(chk);
       main.appendChild(textWrap);
+      var actions = document.createElement("div");
+      actions.className = "row-actions";
       var sb = buildSpeakBtn(w.word);
-      if (sb) main.appendChild(sb);
+      if (sb) actions.appendChild(sb);
       var star = document.createElement("button");
       star.type = "button";
       star.className = "star-btn";
@@ -1127,7 +1128,8 @@
         syncStarBtn(star, w.no, false);
         showToast(on ? "「" + w.word + "」に★を付けました" : "「" + w.word + "」の★を外しました");
       });
-      main.appendChild(star);
+      actions.appendChild(star);
+      main.appendChild(actions);
       li.appendChild(main);
 
       ul.appendChild(li);

@@ -154,26 +154,37 @@ html[data-theme="dark"] .chip.active span.rest { color: rgba(28,24,38,0.8); }
   width: 100%; min-height: 44px; border: 1px solid var(--border);
   background: var(--card); color: var(--text); border-radius: 14px; padding: 0 14px;
 }
-ul.word-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
-li.word-row { border: 1px solid var(--border); border-radius: 16px; background: var(--card); overflow: hidden; }
+/* 一覧: 赤シートと同じ「1つの角丸コンテナ＋薄い横罫線」の2列リスト */
+ul.word-list { list-style: none; margin: 0; padding: 0; display: block; border: 1px solid var(--border); border-radius: 16px; background: var(--card); overflow: hidden; }
+li.word-row { border: none; border-bottom: 1px solid var(--border); border-radius: 0; background: var(--card); overflow: hidden; }
+li.word-row:last-child { border-bottom: none; }
 li.word-row.is-learned { background: var(--learned-bg); }
-.row-main { display: flex; align-items: center; gap: 10px; padding: 8px 10px; }
+/* 列: チェック | 単語＋中央点線＋意味(1fr/1fr) | 縦ボタン。全行で同じX座標 */
+.row-main { display: grid; grid-template-columns: 34px minmax(0, 1fr) 40px; align-items: center; column-gap: 6px; padding: 6px 8px 6px 4px; min-height: 68px; }
 .chk-wrap { flex: none; width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; }
 /* 一覧のチェック（赤シートのチェックと連動）: 緑の丸 */
-.list-check { flex: none; width: 40px; height: 44px; margin: 0 -4px 0 -2px; padding: 0; border: none; background: transparent; display: flex; align-items: center; justify-content: center; }
+.list-check { flex: none; width: 34px; height: 44px; margin: 0; padding: 0; border: none; background: transparent; display: flex; align-items: center; justify-content: center; }
 .list-check .rs-check-circle { width: 24px; height: 24px; border-radius: 50%; border: 1.8px solid var(--border); display: flex; align-items: center; justify-content: center; transition: background-color .15s ease, border-color .15s ease; }
 .list-check svg { width: 14px; height: 14px; stroke: #fff; fill: none; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; opacity: 0; transition: opacity .14s ease; }
 .list-check[aria-pressed="true"] .rs-check-circle { background: var(--ok); border-color: var(--ok); }
 .list-check[aria-pressed="true"] svg { opacity: 1; }
 li.word-row.is-learned { box-shadow: inset 3px 0 0 var(--ok); }
 .chk-wrap input[type="checkbox"] { width: 24px; height: 24px; accent-color: var(--accent); }
-.row-text { flex: 1; min-width: 0; cursor: pointer; padding: 6px 0; display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 10px; align-items: center; }
+.row-text { min-width: 0; cursor: pointer; padding: 2px 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0; align-items: stretch; }
 .row-wordcol, .w-meaning { min-width: 0; overflow-wrap: anywhere; }
-.row-top { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
-.w-no { font-size: 12px; color: var(--sub); flex: none; }
-.w-word { font-size: 18px; font-weight: 700; }
-.w-pos { font-size: 12px; color: var(--sub); border: 1px solid var(--border); border-radius: 8px; padding: 1px 6px; flex: none; }
+.row-wordcol { display: flex; flex-direction: column; justify-content: center; padding-right: 6px; }
+.row-actions { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; }
+.row-actions .speak-btn, .row-actions .star-btn { width: 38px; height: 30px; border-radius: 9px; }
+.row-actions .speak-btn svg { width: 16px; height: 16px; }
+.row-actions .star-btn svg { width: 17px; height: 17px; }
+.w-no { display: block; font-size: 11px; line-height: 1.2; color: var(--sub); opacity: .85; }
+.w-word { display: block; font-size: 15px; line-height: 1.25; letter-spacing: -0.01em; font-weight: 700; overflow-wrap: break-word; }
+.w-sub { display: flex; align-items: center; gap: 6px; min-height: 14px; line-height: 1.2; white-space: nowrap; overflow: hidden; }
+.w-pos { font-size: 11px; color: var(--sub); border: none; padding: 0; flex: none; }
+.w-hist { font-size: 10px; letter-spacing: 0.04em; flex: none; }
 .w-meaning, .w-meaning-placeholder { font-size: 14px; min-height: 20px; }
+/* 単語列と意味列の中央に縦の点線 */
+.w-meaning { display: flex; align-items: center; border-left: 1px dashed var(--dash, rgba(128,128,128,.55)); padding-left: 10px; }
 .w-meaning { color: var(--sub); }
 .w-meaning-placeholder { color: var(--sub); opacity: 0.6; }
 li.word-row.is-learned .w-word,
@@ -293,10 +304,6 @@ li.word-row.is-learned .w-pos { color: var(--learned-fg); }
 .hist-bad { color: var(--danger); }
 .hist-stats { font-size: 12px; color: var(--sub); margin-top: 2px; }
 .hist-none { font-size: 12px; color: var(--sub); }
-.row-hist { margin-top: 4px; }
-.row-hist .hist-str { font-size: 13px; letter-spacing: 0.08em; line-height: 1.3; }
-.row-hist .hist-stats { font-size: 11px; margin-top: 1px; }
-.row-hist .hist-none { font-size: 11px; }
 
 .cal-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
 .cal-header .btn { min-height: 36px; min-width: 44px; padding: 0 10px; flex: none; }
@@ -808,4 +815,18 @@ html[data-theme="light"] .rs-done-icon { background: rgba(31,157,92,0.12); }
     color: var(--sub);
   }
   .rs-panel:hover { filter: brightness(1.06); }
+}
+
+/* 一覧の中央点線の色（ライト／ダーク） */
+html[data-theme="light"] .w-meaning { border-left-color: #B3ACC4; }
+html[data-theme="dark"] .w-meaning { border-left-color: rgba(255,255,255,0.30); }
+@media (max-width: 400px) {
+  .w-word { font-size: 14px; }
+}
+@media (max-width: 350px) {
+  .w-word { font-size: 13px; letter-spacing: -0.02em; }
+  .row-main { grid-template-columns: 30px minmax(0, 1fr) 36px; column-gap: 4px; padding-right: 6px; }
+  .list-check { width: 30px; }
+  .row-actions .speak-btn, .row-actions .star-btn { width: 34px; }
+  .w-meaning { padding-left: 8px; font-size: 13px; }
 }
