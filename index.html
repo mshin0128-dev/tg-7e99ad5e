@@ -72,50 +72,6 @@
     </div>
   </section>
 
-  <section class="view" id="view-flip">
-    <h2 class="view-title">めくる</h2>
-    <div class="chip-row" id="flipRangeChips"></div>
-    <div class="btn-row flush">
-      <button type="button" class="btn" id="flipShuffleBtn" aria-pressed="false">シャッフル: オフ</button>
-      <button type="button" class="btn" id="flipUnlearnedBtn" aria-pressed="false">未習得だけ: オフ</button>
-      <button type="button" class="btn primary" id="flipStartBtn">最初から</button>
-    </div>
-    <div class="flip-progress" id="flipProgress">0 / 0</div>
-    <div class="flip-card-outer">
-      <div class="flip-card" id="flipCard">
-        <div class="flip-front" id="flipFront">
-          <div class="flip-no" id="flipFrontNo"></div>
-          <div class="flip-word" id="flipFrontWord">カードがありません</div>
-          <div class="flip-speak-wrap" id="flipFrontSpeakWrap"></div>
-          <div class="flip-hint">タップして意味を見る</div>
-        </div>
-        <div class="flip-back" id="flipBack" hidden>
-          <div class="w-pos" id="flipBackPos"></div>
-          <div class="flip-meaning" id="flipBackMeaning"></div>
-          <div class="flip-speak-wrap" id="flipBackSpeakWrap"></div>
-          <div class="detail-line" id="flipBackTipWrap"></div>
-          <div class="detail-line" id="flipBackExampleWrap">
-            <span class="detail-label">例文</span>
-            <p id="flipBackExample"></p>
-            <p class="ja" id="flipBackExampleJa"></p>
-          </div>
-          <div class="detail-line">
-            <span class="detail-label">記録</span>
-            <div id="flipBackHistory"></div>
-          </div>
-        </div>
-      </div>
-    </div>
-    <div class="flip-learned-row">
-      <label class="check-label"><input type="checkbox" id="flipLearnedChk">覚えた</label>
-      <button type="button" class="star-btn flip-star" id="flipStarBtn" aria-pressed="false"></button>
-    </div>
-    <div class="flip-nav">
-      <button type="button" class="btn block" id="flipPrevBtn">前へ</button>
-      <button type="button" class="btn block" id="flipNextBtn">次へ</button>
-    </div>
-  </section>
-
   <section class="view" id="view-redsheet">
     <div class="wide-col wide-col-a">
       <h2 class="view-title">赤シート</h2>
@@ -298,7 +254,7 @@
         <p class="st-desc" id="openaiKeyStatus" style="margin-top:8px;">未設定です（なくても動作します）</p>
       </div>
     </div>
-    <p class="footer-note">データ出典：TOEIC単語帳 全1500語（セット1〜15）<br>v2026.12.11b</p>
+    <p class="footer-note">データ出典：TOEIC単語帳 全1500語（セット1〜15）<br>v2026.12.11c</p>
   </section>
 </div>
 
@@ -313,13 +269,6 @@
       <circle cx="4.5" cy="18" r="1.4"></circle>
     </svg>
     <span>一覧</span>
-  </button>
-  <button type="button" class="tab-btn" data-tab="flip" aria-label="めくる">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-      <rect x="3" y="7" width="13" height="10" rx="2.2"></rect>
-      <path d="M8 7V5.5a2 2 0 0 1 2-2H19a2 2 0 0 1 2 2V13a2 2 0 0 1-2 2h-1.5"></path>
-    </svg>
-    <span>めくる</span>
   </button>
   <button type="button" class="tab-btn" data-tab="redsheet" aria-label="赤シート">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">

@@ -159,13 +159,21 @@ li.word-row { border: 1px solid var(--border); border-radius: 16px; background: 
 li.word-row.is-learned { background: var(--learned-bg); }
 .row-main { display: flex; align-items: center; gap: 10px; padding: 8px 10px; }
 .chk-wrap { flex: none; width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; }
+/* 一覧のチェック（赤シートのチェックと連動）: 緑の丸 */
+.list-check { flex: none; width: 40px; height: 44px; margin: 0 -4px 0 -2px; padding: 0; border: none; background: transparent; display: flex; align-items: center; justify-content: center; }
+.list-check .rs-check-circle { width: 24px; height: 24px; border-radius: 50%; border: 1.8px solid var(--border); display: flex; align-items: center; justify-content: center; transition: background-color .15s ease, border-color .15s ease; }
+.list-check svg { width: 14px; height: 14px; stroke: #fff; fill: none; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; opacity: 0; transition: opacity .14s ease; }
+.list-check[aria-pressed="true"] .rs-check-circle { background: var(--ok); border-color: var(--ok); }
+.list-check[aria-pressed="true"] svg { opacity: 1; }
+li.word-row.is-learned { box-shadow: inset 3px 0 0 var(--ok); }
 .chk-wrap input[type="checkbox"] { width: 24px; height: 24px; accent-color: var(--accent); }
-.row-text { flex: 1; cursor: pointer; padding: 6px 0; }
+.row-text { flex: 1; min-width: 0; cursor: pointer; padding: 6px 0; display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 10px; align-items: center; }
+.row-wordcol, .w-meaning { min-width: 0; overflow-wrap: anywhere; }
 .row-top { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
 .w-no { font-size: 12px; color: var(--sub); flex: none; }
 .w-word { font-size: 18px; font-weight: 700; }
 .w-pos { font-size: 12px; color: var(--sub); border: 1px solid var(--border); border-radius: 8px; padding: 1px 6px; flex: none; }
-.w-meaning, .w-meaning-placeholder { margin-top: 2px; font-size: 14px; min-height: 20px; }
+.w-meaning, .w-meaning-placeholder { font-size: 14px; min-height: 20px; }
 .w-meaning { color: var(--sub); }
 .w-meaning-placeholder { color: var(--sub); opacity: 0.6; }
 li.word-row.is-learned .w-word,

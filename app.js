@@ -1,4 +1,4 @@
-/* TOEIC単語帳 — アプリ本体。ビルド不要。一覧 / めくる / テスト / 進み具合 / 設定。語数・セット数は words.js から導出（100語ごとに1セット）。 */
+/* TOEIC単語帳 — アプリ本体。ビルド不要。一覧 / 赤シート / テスト / 進み具合 / 設定。語数・セット数は words.js から導出（100語ごとに1セット）。 */
 (function () {
   "use strict";
 
@@ -959,7 +959,6 @@
   var state = {
     tab: "list",
     list: { range: RANGES[0], query: "", openNo: null },
-    flip: { range: RANGES[0], shuffle: false, unlearnedOnly: false, deck: [], index: 0, flipped: false },
     test: {
       phase: "setup",
       selectedRanges: [RANGES[0]],
@@ -990,12 +989,6 @@
     });
     $("settingsBtn").setAttribute("aria-pressed", name === "settings" ? "true" : "false");
     if (name === "list") { renderStudyStats(); renderList(opened ? "open" : undefined); }
-    if (name === "flip") {
-      var rangeChanged = state.flip.range !== state.list.range;
-      state.flip.range = state.list.range;
-      renderFlipChips(opened);
-      if (rangeChanged || !state.flip.deck.length) flipBuildDeck(); else renderFlipCard();
-    }
     if (name === "test") {
       if (state.test.phase === "inputTest") {
         updateTestPhaseVisibility();
@@ -1076,38 +1069,50 @@
       var main = document.createElement("div");
       main.className = "row-main";
 
-      var chkWrap = document.createElement("label");
-      chkWrap.className = "chk-wrap";
-      var chk = document.createElement("input");
-      chk.type = "checkbox";
-      chk.checked = learned;
-      chk.setAttribute("aria-label", "覚えた: " + w.word);
-      chk.addEventListener("change", function () {
-        setLearned(w.no, chk.checked);
-        li.classList.toggle("is-learned", chk.checked);
+      // 赤シートのチェックと連動する「わかった」チェック（緑）。行タップは詳細の開閉なので、チェックは専用ボタン
+      var chk = document.createElement("button");
+      chk.type = "button";
+      chk.className = "list-check";
+      chk.innerHTML = '<span class="rs-check-circle">' + RS_CHECK_SVG + '</span>';
+      function syncListCheck() {
+        var on = isLearned(w.no);
+        chk.setAttribute("aria-pressed", String(on));
+        chk.setAttribute("aria-label", (on ? "チェックを外す: " : "わかったにチェック: ") + w.word);
+      }
+      syncListCheck();
+      chk.addEventListener("click", function (e) {
+        e.stopPropagation();
+        var on = !isLearned(w.no);
+        setLearned(w.no, on);
+        rsForgetMine(w.no);
+        syncListCheck();
+        li.classList.toggle("is-learned", on);
         renderListChips();
-        showToast(chk.checked ? "「" + w.word + "」を覚えた に追加しました" : "「" + w.word + "」のチェックを外しました");
+        showToast(on ? "「" + w.word + "」にチェックを付けました" : "「" + w.word + "」のチェックを外しました");
       });
-      chkWrap.appendChild(chk);
 
       var textWrap = document.createElement("div");
       textWrap.className = "row-text";
       textWrap.innerHTML =
-        '<div class="row-top"><span class="w-no">No.' + w.no + '</span>' +
+        '<div class="row-wordcol"><div class="row-top"><span class="w-no">No.' + w.no + '</span>' +
         '<span class="w-word">' + escapeHtml(w.word) + '</span>' +
         '<span class="w-pos">' + escapeHtml(w.pos || "") + '</span></div>' +
-        '<div class="w-meaning-placeholder">タップで意味と詳細を表示</div>' +
-        '<div class="row-hist">' + renderHistoryBlock(w.no) + '</div>';
+        '<div class="row-hist">' + renderHistoryBlock(w.no) + '</div></div>' +
+        '<div class="w-meaning">' + escapeHtml(w.meaning || "") + '</div>';
       textWrap.setAttribute("role", "button");
       textWrap.setAttribute("tabindex", "0");
-      textWrap.setAttribute("aria-label", w.word + " の詳細を開く");
+      textWrap.setAttribute("aria-label", w.word + " の覚え方と例文を開く");
       textWrap.setAttribute("aria-expanded", "false");
-      textWrap.addEventListener("click", function () { toggleRow(w.no); });
       textWrap.addEventListener("keydown", function (e) {
         if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggleRow(w.no); }
       });
+      // 行のどこをタップしても開閉（チェック・発音・★のボタンは除く）
+      main.addEventListener("click", function (e) {
+        if (e.target.closest("button")) return;
+        toggleRow(w.no);
+      });
 
-      main.appendChild(chkWrap);
+      main.appendChild(chk);
       main.appendChild(textWrap);
       var sb = buildSpeakBtn(w.word);
       if (sb) main.appendChild(sb);
@@ -1149,7 +1154,6 @@
     li.classList.remove("is-open");
     var tw = li.querySelector(".row-text");
     if (tw) tw.setAttribute("aria-expanded", "false");
-    if (wordByNo[li.getAttribute("data-no")]) setRowMeaning(li, wordByNo[li.getAttribute("data-no")], false);
     if (!detail) return;
     detail.classList.remove("open");
     if (reduceMotion()) { detail.remove(); return; }
@@ -1166,7 +1170,6 @@
     detail.appendChild(inner);
     li.appendChild(detail);
     li.classList.add("is-open");
-    setRowMeaning(li, w, true);
     renderRowDetailBody(inner, w, li);
     if (animate && !reduceMotion()) {
       void detail.offsetWidth; // reflow してから open を付与 → 展開アニメーション
@@ -1194,196 +1197,10 @@
 
   }
 
-  // 行は変えず、意味の行だけ（プレースホルダ ⇄ 意味）切り替える
-  function setRowMeaning(li, w, shown) {
-    var el = li.querySelector(".w-meaning, .w-meaning-placeholder");
-    if (!el) return;
-    if (shown) {
-      el.className = "w-meaning";
-      el.textContent = w.meaning || "";
-    } else {
-      el.className = "w-meaning-placeholder";
-      el.textContent = "タップで意味と詳細を表示";
-    }
-  }
-
   $("listSearch").addEventListener("input", function (e) {
     state.list.query = e.target.value;
     renderList();
   });
-
-  // ---------- めくる ----------
-  function renderFlipChips(animate) {
-    renderRangeChips("flipRangeChips", state.flip.range, function (r) {
-      state.flip.range = r;
-      state.list.range = r;
-      renderFlipChips();
-      flipBuildDeck();
-    }, animate);
-  }
-
-  // カードのスプリング遷移: "next" / "prev"（スワイプ・ボタン）、"pop"（めくり）
-  function animateFlipCard(kind) {
-    var card = $("flipCard");
-    if (reduceMotion()) return;
-    card.classList.remove("card-in-next", "card-in-prev", "card-pop");
-    card.style.transition = "";
-    card.style.transform = "";
-    void card.offsetWidth;
-    var cls = kind === "next" ? "card-in-next" : (kind === "prev" ? "card-in-prev" : "card-pop");
-    card.classList.add(cls);
-    card.addEventListener("animationend", function () { card.classList.remove(cls); }, { once: true });
-  }
-  function flipBuildDeck() {
-    var words = wordsInRange(state.flip.range);
-    if (state.flip.unlearnedOnly) words = words.filter(function (w) { return !isLearned(w.no); });
-    if (state.flip.shuffle) words = shuffle(words);
-    state.flip.deck = words;
-    state.flip.index = 0;
-    state.flip.flipped = false;
-    state.flip.tipEdit = null;
-    renderFlipCard();
-  }
-  function currentFlipWord() { return state.flip.deck[state.flip.index] || null; }
-
-  function renderFlipCard() {
-    var w = currentFlipWord();
-    var front = $("flipFront"), back = $("flipBack"), chk = $("flipLearnedChk");
-    $("flipProgress").textContent = state.flip.deck.length ? (state.flip.index + 1) + " / " + state.flip.deck.length : "0 / 0";
-
-    if (!w) {
-      state.flip.tipEdit = null;
-      $("flipFrontNo").textContent = "";
-      $("flipFrontWord").textContent = "カードがありません";
-      $("flipFrontSpeakWrap").innerHTML = "";
-      $("flipBackSpeakWrap").innerHTML = "";
-      front.hidden = false;
-      back.hidden = true;
-      chk.checked = false;
-      chk.disabled = true;
-      $("flipStarBtn").style.display = "none";
-      $("flipBackTipWrap").innerHTML = "";
-      $("flipBackHistory").innerHTML = "";
-      return;
-    }
-    if (state.flip.tipEdit && state.flip.tipEdit.no !== w.no) state.flip.tipEdit = null;
-    chk.disabled = false;
-    $("flipStarBtn").style.display = "";
-    syncStarBtn($("flipStarBtn"), w.no, true);
-    $("flipFrontNo").textContent = "No." + w.no + " ・ " + (w.pos || "");
-    $("flipFrontWord").textContent = w.word;
-    var fs = $("flipFrontSpeakWrap"); fs.innerHTML = "";
-    var fb = buildSpeakBtn(w.word); if (fb) fs.appendChild(fb);
-    var bs = $("flipBackSpeakWrap"); bs.innerHTML = "";
-    var bb = buildSpeakBtn(w.word); if (bb) bs.appendChild(bb);
-    $("flipBackPos").textContent = "品詞: " + (w.pos || "");
-    $("flipBackMeaning").textContent = w.meaning || "";
-    renderTipBlockInto($("flipBackTipWrap"), w.no, state.flip, renderFlipCard);
-    $("flipBackExample").textContent = w.example || "";
-    $("flipBackExampleJa").textContent = w.exampleJa || "";
-    $("flipBackExampleWrap").style.display = w.example ? "" : "none";
-    $("flipBackHistory").innerHTML = renderHistoryBlock(w.no);
-    front.hidden = state.flip.flipped;
-    back.hidden = !state.flip.flipped;
-    chk.checked = isLearned(w.no);
-  }
-
-  $("flipCard").addEventListener("click", function (e) {
-    if (!currentFlipWord()) return;
-    // 裏面のボタン・入力欄・覚え方ブロックの操作ではめくり直さない
-    if (e.target.closest && e.target.closest("button, textarea, input, #flipBackTipWrap")) return;
-    state.flip.flipped = !state.flip.flipped;
-    renderFlipCard();
-    animateFlipCard("pop");
-  });
-
-  function flipGoto(delta) {
-    if (!state.flip.deck.length) return;
-    var next = Math.max(0, Math.min(state.flip.deck.length - 1, state.flip.index + delta));
-    var moved = next !== state.flip.index;
-    if (moved) state.flip.tipEdit = null;
-    state.flip.index = next;
-    state.flip.flipped = false;
-    renderFlipCard();
-    if (moved) animateFlipCard(delta > 0 ? "next" : "prev");
-  }
-  $("flipPrevBtn").addEventListener("click", function () { flipGoto(-1); });
-  $("flipNextBtn").addEventListener("click", function () { flipGoto(1); });
-
-  (function flipSwipe() {
-    var outer = document.querySelector(".flip-card-outer");
-    var card = $("flipCard");
-    var sx = 0, sy = 0, tracking = false, dragged = false;
-    function springBack() {
-      if (!dragged) return;
-      dragged = false;
-      card.style.transition = "transform .5s var(--ease-spring)";
-      card.style.transform = "";
-      setTimeout(function () { card.style.transition = ""; }, 520);
-    }
-    outer.addEventListener("touchstart", function (e) {
-      if (!e.touches[0]) return;
-      var el = e.target;
-      if (el && el.closest && el.closest("textarea, input, button, #flipBackTipWrap")) { tracking = false; return; }
-      sx = e.touches[0].clientX; sy = e.touches[0].clientY; tracking = true; dragged = false;
-    }, { passive: true });
-    // 指に追従してカードが傾きながら動く（動きを減らす設定の時は追従しない）
-    outer.addEventListener("touchmove", function (e) {
-      if (!tracking || reduceMotion() || !e.touches[0]) return;
-      var dx = e.touches[0].clientX - sx, dy = e.touches[0].clientY - sy;
-      if (Math.abs(dx) < 10 || Math.abs(dx) < Math.abs(dy)) return;
-      dragged = true;
-      card.style.transition = "none";
-      card.style.transform = "translateX(" + (dx * 0.5).toFixed(1) + "px) rotate(" + (dx * 0.02).toFixed(2) + "deg)";
-    }, { passive: true });
-    outer.addEventListener("touchend", function (e) {
-      if (!tracking) return;
-      tracking = false;
-      var t = e.changedTouches[0];
-      if (!t) { springBack(); return; }
-      var dx = t.clientX - sx, dy = t.clientY - sy;
-      var swiped = Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy);
-      var atEdge = swiped && (dx < 0
-        ? state.flip.index >= state.flip.deck.length - 1
-        : state.flip.index <= 0);
-      if (swiped && !atEdge) {
-        dragged = false;
-        card.style.transition = ""; card.style.transform = "";
-        flipGoto(dx < 0 ? 1 : -1);
-      } else {
-        springBack(); // 端やしきい値未満ではバネで元の位置に戻る
-      }
-    }, { passive: true });
-    outer.addEventListener("touchcancel", function () { tracking = false; springBack(); }, { passive: true });
-  })();
-
-  $("flipLearnedChk").addEventListener("change", function (e) {
-    var w = currentFlipWord();
-    if (!w) return;
-    setLearned(w.no, e.target.checked);
-    showToast(e.target.checked ? "「" + w.word + "」を覚えた に追加しました" : "「" + w.word + "」のチェックを外しました");
-  });
-  $("flipStarBtn").addEventListener("click", function () {
-    var w = currentFlipWord();
-    if (!w) return;
-    var on = !isFlagged(w.no);
-    setFlagged(w.no, on);
-    syncStarBtn($("flipStarBtn"), w.no, true);
-    showToast(on ? "「" + w.word + "」に★を付けました" : "「" + w.word + "」の★を外しました");
-  });
-  $("flipShuffleBtn").addEventListener("click", function (e) {
-    state.flip.shuffle = !state.flip.shuffle;
-    e.currentTarget.textContent = "シャッフル: " + (state.flip.shuffle ? "オン" : "オフ");
-    e.currentTarget.setAttribute("aria-pressed", String(state.flip.shuffle));
-    flipBuildDeck();
-  });
-  $("flipUnlearnedBtn").addEventListener("click", function (e) {
-    state.flip.unlearnedOnly = !state.flip.unlearnedOnly;
-    e.currentTarget.textContent = "未習得だけ: " + (state.flip.unlearnedOnly ? "オン" : "オフ");
-    e.currentTarget.setAttribute("aria-pressed", String(state.flip.unlearnedOnly));
-    flipBuildDeck();
-  });
-  $("flipStartBtn").addEventListener("click", flipBuildDeck);
 
   // ---------- テスト ----------
   function updateTestPhaseVisibility() {
@@ -1472,7 +1289,7 @@
       : '今日の復習（×の単語＋期限が来た単語）: <b>' + rn + '語</b>（全セット対象）';
     var noFlagged = flaggedMode && flaggedN === 0;
     $("testStartBtn").disabled = noFlagged;
-    if (noFlagged) showSetupMessage("この範囲に★フラグの付いた単語がありません。一覧やめくる画面で★を付けてください。");
+    if (noFlagged) showSetupMessage("この範囲に★フラグの付いた単語がありません。一覧で★を付けてください。");
     $("reviewToggleBtn").textContent = review ? "通常のテストに戻す" : "今日の復習モードにする";
     $("reviewToggleBtn").className = "btn block" + (review ? "" : " primary");
     $("testStartBtn").textContent = review ? "復習テストを始める" : "テストを始める";
@@ -2561,7 +2378,7 @@
   function loadRsRounds() {
     var p = null;
     try { p = JSON.parse(localStorage.getItem(REDSHEET_ROUNDS_KEY)); } catch (e) { p = null; }
-    var out = { v: 1, lastRange: null, sets: {} };
+    var out = { v: 1, lastRange: null, sets: {}, linked: !!(p && p.linked) };
     if (!p || typeof p !== "object") return out;
     if (typeof p.lastRange === "string" && RANGES.indexOf(p.lastRange) !== -1) out.lastRange = p.lastRange;
     if (!p.sets || typeof p.sets !== "object") return out;
@@ -2586,8 +2403,12 @@
             lapNos: lapNos, known: known, idx: idx,
             startedAt: (typeof s.cur.startedAt === "string" && s.cur.startedAt) ? s.cur.startedAt : new Date().toISOString(),
             lapStartedAt: (typeof s.cur.lapStartedAt === "string" && s.cur.lapStartedAt) ? s.cur.lapStartedAt : new Date().toISOString(),
-            order: (s.cur.order === "set" || s.cur.order === "random") ? s.cur.order : undefined
+            order: (s.cur.order === "set" || s.cur.order === "random") ? s.cur.order : undefined,
+            mine: {}   // この回で「赤シートのチェック」が覚えた状態にした語（外したら戻す）
           };
+          if (s.cur.mine && typeof s.cur.mine === "object") {
+            Object.keys(s.cur.mine).forEach(function (no) { if (lapNos.indexOf(+no) !== -1 && known[no]) d.cur.mine[no] = true; });
+          }
         }
       }
       if (Array.isArray(s.history)) {
@@ -3043,6 +2864,7 @@
     if (!data.cur) return;
     if (!window.confirm("この回を最初からやり直します。これまでのチェックは消えます。よろしいですか？")) return;
     loadRsPrefs();
+    Object.keys(data.cur.mine || {}).forEach(function (no) { setLearned(+no, false); }); // この回のチェックで付けた「覚えた」は戻す
     var nos = wordsInRange(rangeKey).map(function (w) { return w.no; });
     data.cur = {
       round: data.cur.round, lap: 1, lapNos: rsOrderNos(nos), order: rs.order, known: {}, idx: 0,
@@ -3146,11 +2968,12 @@
 
     if (rsScrollAnim) { cancelAnimationFrame(rsScrollAnim.raf); rsScrollAnim = null; }
     if (rsCompleteTimer) { clearTimeout(rsCompleteTimer); rsCompleteTimer = null; }
-    $("rsList").scrollTop = 0;
     rsUpdateCounts();
     rsUpdateUndo();
-    rsPlacePanel(false);
+    // 画面を表示してから、先頭に戻して位置を計算する（非表示のままだと列の幅が0で測れずシートが左端に細く潰れる／スクロール位置も戻らない）
     rsShowScreen("rsMain");
+    $("rsList").scrollTop = 0;
+    rsPlacePanel(false);
     rsMaybeScheduleCompletion();
   }
 
@@ -3202,28 +3025,41 @@
   // シートを「最初の未公開行」の上端からリスト末尾まで覆う位置・大きさに置く（リストの中にあるので手スクロールで一緒に動く）
   function rsPlacePanel(scrollToo) {
     var list = $("rsList"), rowsWrap = $("rsRows"), panel = $("rsPanel");
-    rowsWrap.style.paddingBottom = Math.round(list.clientHeight * 0.62) + "px";
     var cur = rsSetData(rs.range).cur;
     var rows = rowsWrap.children, idx = cur ? cur.idx : 0;
     if (!cur || idx >= rows.length) {
       panel.style.display = "none";
       return;
     }
+    // 画面が非表示、または幅が測れない間は配置しない（表示されたら ResizeObserver / rAF が再配置する）
+    if ($("rsOverlay").hidden || $("rsMain").hidden || !list.clientWidth) return;
+    rowsWrap.style.paddingBottom = Math.round(list.clientHeight * 0.62) + "px";
     panel.style.display = "";
     var row = rows[idx];
+    var rightCol = row.querySelector(".rs-right-col");
+    var listRect = list.getBoundingClientRect();
+    var r = rightCol ? rightCol.getBoundingClientRect() : null;
+    if (!r || r.width < 1) return;
     var top = row.offsetTop;
     var bottom = rowsWrap.offsetTop + rowsWrap.scrollHeight;
     panel.style.top = top + "px";
     panel.style.height = Math.max(44, bottom - top) + "px";
-    var rightCol = row.querySelector(".rs-right-col");
-    if (rightCol) {
-      var listRect = list.getBoundingClientRect();
-      var r = rightCol.getBoundingClientRect();
-      panel.style.left = (r.left - listRect.left - 4) + "px";
-      panel.style.width = (r.width + 8) + "px";
-    }
+    // list の内側(border の内側)基準。スクロールしても動かないよう scrollLeft を足す
+    panel.style.left = Math.round(r.left - listRect.left - list.clientLeft + list.scrollLeft - 4) + "px";
+    panel.style.width = Math.round(r.width + 8) + "px";
     if (scrollToo) rsScrollTo(top - list.clientHeight * RS_STOP_RATIO, true);
   }
+  // 表示直後・サイズ変化・フォント読み込み後にも確実に再配置する
+  (function () {
+    function again() { if (rsOnScreen()) rsPlacePanel(false); }
+    if (typeof ResizeObserver !== "undefined") {
+      var ro = new ResizeObserver(function () { again(); });
+      ro.observe($("rsList"));
+      ro.observe($("rsRows"));
+    }
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(again);
+    window.addEventListener("load", again);
+  })();
 
   function rsUpdateUndo() {
     var cur = rsSetData(rs.range).cur;
@@ -3317,11 +3153,44 @@
   }
 
   // 行のチェック丸: その行・下部カウンタだけ更新（一覧全体は再描画しない）
+  // 赤シートのチェック → 一覧のチェック（覚えた）に連動。
+  // ON: まだ覚えていない語なら覚えたにして「この回で付けた語」(mine)に記録。OFF: この回で付けた語だけ元に戻す（以前から覚えていた語・一覧で手動で付けた語は戻さない）
+  function rsLinkLearned(cur, no, on) {
+    if (!cur.mine) cur.mine = {};
+    if (on) {
+      if (!isLearned(no)) { setLearned(no, true); cur.mine[no] = true; }
+    } else if (cur.mine[no]) {
+      delete cur.mine[no];
+      setLearned(no, false);
+    }
+  }
+  // 一覧で手動にチェックを変えたら、その語は赤シート側の「戻す対象」から外す
+  function rsForgetMine(no) {
+    RANGES.forEach(function (rk) {
+      var d = rsRounds.sets[rk];
+      if (d && d.cur && d.cur.mine && d.cur.mine[no]) { delete d.cur.mine[no]; rsScheduleSave(); }
+    });
+  }
+  // 起動時に1回だけ: 11b までに付いていた赤シートのチェックを一覧へ反映（進行中の回のチェック＋やり切った回のセットは全語）
+  function rsMigrateLink() {
+    if (rsRounds.linked || wordsMissing) return;
+    RANGES.forEach(function (rk) {
+      var d = rsRounds.sets[rk];
+      if (!d) return;
+      if (d.completions > 0) wordsInRange(rk).forEach(function (w) { if (!isLearned(w.no)) setLearned(w.no, true); });
+      if (d.cur) Object.keys(d.cur.known).forEach(function (no) { rsLinkLearned(d.cur, +no, true); });
+    });
+    rsRounds.linked = true;
+    saveProgress();
+    saveRsRoundsNow();
+  }
+
   function rsToggleKnownByNo(no) {
     var cur = rsSetData(rs.range).cur;
     if (!cur) return;
     var on = !cur.known[no];
     if (on) cur.known[no] = true; else delete cur.known[no];
+    rsLinkLearned(cur, no, on);
     rsScheduleSave();
     var row = $("rsRows").querySelector('.rs-row[data-no="' + no + '"]');
     if (row) {
@@ -3440,8 +3309,6 @@
     renderStudyStats();
     $("goalInput").value = dailyGoal();
     renderList();
-    renderFlipChips();
-    flipBuildDeck();
     renderTestSetup();
     renderRedsheetTab();
     renderProgress();
@@ -3492,11 +3359,11 @@
   migrateLegacyTheme();
   loadProgress();
   reconcileReservedOnLoad();
+  rsMigrateLink();
   applyTheme();
   $("appbarSub").textContent = "TOEIC · " + ALL_WORDS.length + " WORDS";
   switchTab("list");
   booted = true; // 起動時の初回表示ではスタッガーしない
-  flipBuildDeck();
   renderTestSetup();
   renderProgress();
   $("goalInput").value = dailyGoal();
